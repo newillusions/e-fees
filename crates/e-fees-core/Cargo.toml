@@ -1,0 +1,39 @@
+[package]
+name = "e-fees-core"
+version = "0.1.0"
+edition = "2021"
+description = "Core domain models and business logic for e-fees"
+
+[features]
+default = ["backfill", "server"]
+# One-off import of historical projects. It names real clients, so the desktop app builds without it
+# and scripts/github-allowlist.txt leaves the files out of the public repository.
+backfill = []
+# Rendering of proposal PDFs (manifest, docbuilder, gotenberg). Only e-fees-api uses it.
+server = []
+openapi = ["utoipa"]
+
+[dependencies]
+chrono = "0.4"
+log = "0.4"
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+surrealdb = { version = "4.1.0", default-features = false, features = ["protocol-ws", "rustls"] }
+surrealdb-types = "4.1.0"
+utoipa = { version = "5", optional = true }
+rust_xlsxwriter = "0.82"
+umya-spreadsheet = "2.3"
+# Blocking HTTP client for the gotenberg render backend (export::gotenberg).
+# default-features = false + rustls-tls deliberately: the API's builder image
+# has no OpenSSL, and surrealdb already brings rustls into the tree. The
+# blocking client runs its own background runtime, so it is safe inside the
+# API's spawn_blocking render task.
+reqwest = { version = "0.12", default-features = false, features = ["blocking", "rustls-tls"] }
+# Needed only by the src/bin/backfill_p1_index_load.rs writer (async DB I/O).
+# protocol-ws/rustls above are additive to whatever other workspace members
+# already request on the same surrealdb version - no capability change for
+# src-tauri/e-fees-api/e-fees-scope, which all already enable these.
+tokio = { version = "1", features = ["rt-multi-thread", "macros"] }
+
+[dev-dependencies]
+zip = "2"

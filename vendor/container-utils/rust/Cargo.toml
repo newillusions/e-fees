@@ -1,0 +1,42 @@
+[package]
+name = "emittiv-container-utils"
+version = "0.2.1"
+edition = "2024"
+rust-version = "1.89"
+description = "Container utilities for Emittiv services — ConfigManager + health routes"
+
+[features]
+default = ["actix"]
+actix = ["dep:actix-web", "dep:actix-rt"]
+axum = ["dep:axum"]
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+serde_yaml = "0.9"
+notify = "6"
+tokio = { version = "1", features = ["full"] }
+log = "0.4"
+env_logger = "0.11"
+chrono = { version = "0.4", features = ["serde"] }
+futures = "0.3"
+
+# Framework-specific (optional)
+actix-web = { version = "4", optional = true }
+actix-rt = { version = "2", optional = true }
+axum = { version = "0.8", optional = true }
+
+[[example]]
+name = "contract_server"
+required-features = ["actix"]
+
+[[example]]
+name = "contract_server_axum"
+required-features = ["axum"]
+
+[dev-dependencies]
+actix-test = "0.1"
+tempfile = "3"
+reqwest = { version = "0.12", features = ["json"] }
+tokio = { version = "1", features = ["full", "test-util"] }
+tower = { version = "0.5.3", default-features = false, features = ["util"] }

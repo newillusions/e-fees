@@ -1,0 +1,321 @@
+<script lang="ts">
+  import {
+    contactsStore,
+    contactsActions,
+    feesStore,
+    feesActions,
+    projectsStore,
+    projectsActions
+  } from '$lib/stores';
+  import { onMount } from 'svelte';
+  import { formatDate } from '$lib/utils/format';
+  import { extractId, compareIds, findEntityById } from '$lib/utils';
+  import DetailPanel from './DetailPanel.svelte';
+  import DetailHeader from './DetailHeader.svelte';
+  import InfoCard from './InfoCard.svelte';
+  import ListCard from './ListCard.svelte';
+  import StatusBadge from './StatusBadge.svelte';
+  import type { Company, Contact, Fee, Project } from '../../types';
+
+  let {
+    isOpen = $bindable(false),
+    company = null,
+    onedit,
+    onclose
+  }: {
+    isOpen?: boolean;
+    company?: Company | null;
+    onedit?: (company: Company | null) => void;
+    onclose?: () => void;
+  } = $props();
+
+  // Filter contacts for this company using type-safe comparison
+  const companyContacts = $derived(
+    company?.id ? $contactsStore.filter(contact => compareIds(contact.company, company.id)) : []
+  );
+
+  // Filter Fees for this company using type-safe comparison
+  const companyFees = $derived(
+    company?.id
+      ? $feesStore
+          .filter(fee => compareIds(fee.company_id, company.id))
+          .sort(
+            (a, b) =>
+              new Date(b.time?.created_at || 0).getTime() -
+              new Date(a.time?.created_at || 0).getTime()
+          )
+      : []
+  );
+
+  // Filter projects related to this company (through fees)
+  const companyProjects = $derived(
+    company?.id
+      ? $projectsStore
+          .filter(project => companyFees.some(fee => compareIds(fee.project_id, project.id)))
+          .sort(
+            (a, b) =>
+              new Date(b.time?.updated_at || 0).getTime() -
+              new Date(a.time?.updated_at || 0).getTime()
+          )
+      : []
+  );
+
+  // Load all related data when component mounts
+  onMount(() => {
+    contactsActions.load();
+    feesActions.load();
+    projectsActions.load();
+  });
+
+  function handleEdit() {
+    onedit?.(company);
+  }
+
+  function handleClose() {
+    onclose?.();
+  }
+</script>
+
+<DetailPanel {isOpen} show={!!company} title="company" onedit={handleEdit} onclose={handleClose}>
+  <svelte:fragment slot="header">
+    {#if company}
+      <DetailHeader
+        name={company.name}
+        subtitle="{company.name_short} • {company.abbreviation}"
+        location="{company.city}, {company.country}"
+        stats={[
+          { label: 'Projects', value: companyProjects.length },
+          { label: 'Proposals', value: companyFees.length },
+          { label: 'Contacts', value: companyContacts.length }
+        ]}
+      />
+    {/if}
+  </svelte:fragment>
+
+  <svelte:fragment slot="content">
+    {#if company}
+      <!-- Company Information Section -->
+      <InfoCard
+        title="Company Information"
+        columns={3}
+        fields={[
+          { label: 'Name', value: company.name },
+          { label: 'Short Name', value: company.name_short },
+          { label: 'Abbreviation', value: company.abbreviation },
+          { label: 'Location', value: `${company.city}, ${company.country}` },
+          { label: 'Registration Number', value: company.reg_no || '—' },
+          { label: 'Tax Number', value: company.tax_no || '—' },
+          { label: 'Created', value: company.time?.created_at, type: 'date' },
+          { label: 'Last Updated', value: company.time?.updated_at, type: 'date' },
+          { label: 'Record ID', value: extractId(company.id), type: 'id' }
+        ]}
+      />
+
+      <!-- Projects Section -->
+      <section>
+        <div class="flex items-center justify-between mb-2">
+          <h2 class="emittiv-section-title">Related Projects</h2>
+          <span
+            class="text-xs text-emittiv-light px-2 py-1 rounded-lg"
+            style="background-color: #111;"
+          >
+            {companyProjects.length} total
+          </span>
+        </div>
+
+        {#if companyProjects.length === 0}
+          <div class="emittiv-empty-state">
+            <svg
+              class="emittiv-empty-state__icon"
+              fill="none"
+              stroke="currentColor"
+              viewBox="0 0 24 24"
+            >
+              <path
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                stroke-width="2"
+                d="M19 11H5m14 0a2 2 0 012 2v6a2 2 0 01-2 2H5a2 2 0 01-2-2v-6a2 2 0 012-2m14 0V9a2 2 0 00-2-2M5 11V9a2 2 0 012-2m0 0V5a2 2 0 012-2h6a2 2 0 012 2v2M7 7h10"
+              />
+            </svg>
+            <p class="text-emittiv-light text-sm">No projects yet</p>
+          </div>
+        {:else}
+          <div class="grid gap-2">
+            {#each companyProjects as project}
+              <ListCard clickable={false}>
+                <div class="flex items-start justify-between gap-3">
+                  <div class="flex-1 min-w-0">
+                    <h3 class="text-sm font-medium text-emittiv-white truncate">
+                      {project.number?.id} - {project.name}
+                    </h3>
+                    <p class="text-sm text-emittiv-lighter mt-1">
+                      {project.area} • {project.city}
+                    </p>
+                  </div>
+                  <div class="flex items-center gap-2 flex-shrink-0">
+                    <StatusBadge status={project.status} type="project" />
+                  </div>
+                </div>
+              </ListCard>
+            {/each}
+          </div>
+        {/if}
+      </section>
+
+      <!-- Fee Proposals Section -->
+      <section>
+        <div class="flex items-center justify-between mb-2">
+          <h2 class="emittiv-section-title">Fee Proposals</h2>
+          <span
+            class="text-xs text-emittiv-light px-2 py-1 rounded-lg"
+            style="background-color: #111;"
+          >
+            {companyFees.length} total
+          </span>
+        </div>
+
+        {#if companyFees.length === 0}
+          <div class="emittiv-empty-state">
+            <svg
+              class="emittiv-empty-state__icon"
+              fill="none"
+              stroke="currentColor"
+              viewBox="0 0 24 24"
+            >
+              <path
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                stroke-width="2"
+                d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"
+              />
+            </svg>
+            <p class="text-emittiv-light text-sm">No proposals yet</p>
+          </div>
+        {:else}
+          <div class="grid gap-2">
+            {#each companyFees as fee}
+              {@const relatedProject = findEntityById($projectsStore, fee.project_id)}
+              <ListCard clickable={false}>
+                <div class="flex items-start justify-between gap-3">
+                  <div class="flex-1 min-w-0">
+                    <h3 class="text-sm font-medium text-emittiv-white truncate">
+                      {[fee.number, relatedProject?.name, fee.package].filter(Boolean).join(' - ')}
+                    </h3>
+                    <div class="mt-2 flex items-center gap-4 text-xs text-emittiv-light">
+                      <span>Rev: {fee.rev}</span>
+                      {#if fee.staff_name}
+                        <span>Staff: {fee.staff_name}</span>
+                      {/if}
+                      <span>
+                        {formatDate(fee.issue_date)}
+                      </span>
+                    </div>
+                  </div>
+                  <div class="flex items-center gap-2 flex-shrink-0">
+                    <StatusBadge status={fee.status} type="proposal" />
+                  </div>
+                </div>
+              </ListCard>
+            {/each}
+          </div>
+        {/if}
+      </section>
+
+      <!-- Contacts Section -->
+      <section>
+        <div class="flex items-center justify-between mb-2">
+          <h2 class="emittiv-section-title">Contacts</h2>
+          <span
+            class="text-xs text-emittiv-light px-2 py-1 rounded-lg"
+            style="background-color: #111;"
+          >
+            {companyContacts.length} total
+          </span>
+        </div>
+
+        {#if companyContacts.length === 0}
+          <div class="emittiv-empty-state">
+            <svg
+              class="emittiv-empty-state__icon"
+              fill="none"
+              stroke="currentColor"
+              viewBox="0 0 24 24"
+            >
+              <path
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                stroke-width="2"
+                d="M12 4.354a4 4 0 110 5.292M15 21H3v-1a6 6 0 0112 0v1zm0 0h6v-1a6 6 0 00-9-5.197M13 7a4 4 0 11-8 0 4 4 0 018 0z"
+              />
+            </svg>
+            <p class="text-emittiv-light text-sm">No contacts yet</p>
+          </div>
+        {:else}
+          <div class="grid gap-2">
+            {#each companyContacts as contact}
+              <ListCard clickable={false}>
+                <div class="flex items-start justify-between gap-3">
+                  <div class="flex-1 min-w-0">
+                    <h3 class="text-sm font-medium text-emittiv-white">
+                      {contact.full_name}
+                    </h3>
+                    <p class="text-sm text-emittiv-lighter">
+                      {contact.position}
+                    </p>
+                    <div class="flex text-xs text-emittiv-light mt-1">
+                      <div class="flex items-center gap-1" style="width: 180px;">
+                        <a
+                          href="tel:{contact.phone || '#'}"
+                          class="emittiv-icon-btn"
+                          aria-label="Call {contact.full_name}"
+                        >
+                          <svg
+                            style="width: 14px; height: 14px;"
+                            fill="none"
+                            stroke="currentColor"
+                            viewBox="0 0 24 24"
+                          >
+                            <path
+                              stroke-linecap="round"
+                              stroke-linejoin="round"
+                              stroke-width="2"
+                              d="M3 5a2 2 0 012-2h3.28a1 1 0 01.948.684l1.498 4.493a1 1 0 01-.502 1.21l-2.257 1.13a11.042 11.042 0 005.516 5.516l1.13-2.257a1 1 0 011.21-.502l4.493 1.498a1 1 0 01.684.949V19a2 2 0 01-2 2h-1C9.716 21 3 14.284 3 6V5z"
+                            />
+                          </svg>
+                        </a>
+                        <span>{contact.phone || '+000 000 000 000'}</span>
+                      </div>
+                      <div class="flex items-center gap-1 flex-1">
+                        <a
+                          href="mailto:{contact.email}"
+                          class="emittiv-icon-btn"
+                          aria-label="Email {contact.full_name}"
+                        >
+                          <svg
+                            style="width: 14px; height: 14px;"
+                            fill="none"
+                            stroke="currentColor"
+                            viewBox="0 0 24 24"
+                          >
+                            <path
+                              stroke-linecap="round"
+                              stroke-linejoin="round"
+                              stroke-width="2"
+                              d="M3 8l7.89 7.89a2 2 0 002.83 0L21 9M5 19h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z"
+                            />
+                          </svg>
+                        </a>
+                        <span>{contact.email}</span>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </ListCard>
+            {/each}
+          </div>
+        {/if}
+      </section>
+    {/if}
+  </svelte:fragment>
+</DetailPanel>

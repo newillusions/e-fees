@@ -1,0 +1,661 @@
+<!--
+  Refactored New Project Modal using BaseModal, FormInput, FormSelect, and TypeaheadSelect components
+  Reduced from ~990 lines to ~350 lines using base components and utilities
+-->
+<script lang="ts">
+  import { projectsActions } from '$lib/stores';
+  import {
+    generateNextProjectNumber,
+    searchCountries,
+    getAreaSuggestions,
+    getCitySuggestions,
+    checkProjectFolderExists,
+    copyProjectTemplate
+  } from '$lib/api';
+  import { logApiError } from '$lib/services/logger';
+  import { validateForm, hasValidationErrors } from '$lib/utils/validation';
+  import { useOperationState, withLoadingState } from '$lib/utils/crud';
+  import { parseProjectNumber, buildProjectPayload } from '$lib/utils/projectNumber';
+  import { PROJECT_STATUS_OPTIONS, type ProjectStatus } from '$lib/constants';
+  import BaseModal from './BaseModal.svelte';
+  import FormInput from './FormInput.svelte';
+  import FormSelect from './FormSelect.svelte';
+  import TypeaheadSelect from './TypeaheadSelect.svelte';
+  import Button from './Button.svelte';
+
+  // Local interface for pending folder confirmation
+  interface PendingFolderData {
+    projectNumber: string;
+    projectShortName: string;
+  }
+
+  let {
+    isOpen = $bindable(false),
+    mode = 'create',
+    zIndex = 100,
+    onclose
+  }: {
+    isOpen?: boolean;
+    mode?: 'create';
+    zIndex?: number;
+    onclose?: () => void;
+  } = $props();
+
+  // Use the new operation state utility
+  const { store: operationState, actions: operationActions } = useOperationState();
+
+  // Form data with better typing
+  interface ProjectFormData {
+    name: string;
+    name_short: string;
+    status: ProjectStatus;
+    area: string;
+    city: string;
+    country: string;
+    year: number;
+    project_number: string;
+    folder: string;
+  }
+
+  let formData: ProjectFormData = $state({
+    name: '',
+    name_short: '',
+    status: 'Lead',
+    area: '',
+    city: '',
+    country: '',
+    year: new Date().getFullYear() % 100,
+    project_number: '',
+    folder: ''
+  });
+
+  // Validation setup
+  const validationRules = [
+    { field: 'name' as keyof ProjectFormData, required: true, minLength: 1, maxLength: 255 },
+    { field: 'name_short' as keyof ProjectFormData, required: true, minLength: 1, maxLength: 50 },
+    { field: 'area' as keyof ProjectFormData, required: true, minLength: 1, maxLength: 100 },
+    { field: 'city' as keyof ProjectFormData, required: true, minLength: 1, maxLength: 50 },
+    { field: 'country' as keyof ProjectFormData, required: true, minLength: 1, maxLength: 50 }
+  ];
+
+  // Form validation state
+  let formErrors: Record<string, string> = $state({});
+
+  // UI state
+  let isGenerating = $state(false);
+  let isModalReady = $state(false);
+  let showFolderConfirm = $state(false);
+  let pendingProjectData: PendingFolderData | null = $state(null);
+
+  // Typeahead search states
+  let countrySearchText = $state('');
+  let areaSearchText = $state('');
+  let citySearchText = $state('');
+
+  // Options for typeahead components
+  let countryOptions: Array<{ id: string; name: string; dial_code: number }> = $state([]);
+  let areaOptions: Array<{ id: string; name: string }> = $state([]);
+  let cityOptions: Array<{ id: string; name: string }> = $state([]);
+
+  // Auto-populate folder name when project number or short name changes
+  $effect(() => {
+    if (formData.project_number && formData.name_short) {
+      formData.folder = `${formData.project_number} ${formData.name_short}`;
+    } else if (formData.name_short) {
+      formData.folder = formData.name_short;
+    } else {
+      formData.folder = '';
+    }
+  });
+
+  // Track previous country and year to detect changes
+  let previousCountry = $state('');
+  let previousYear = $state(0);
+
+  // Auto-generate project number when country or year changes
+  $effect(() => {
+    if (isModalReady && formData.country && formData.year && !isGenerating) {
+      // Check if country or year actually changed
+      if (formData.country !== previousCountry || formData.year !== previousYear) {
+        previousCountry = formData.country;
+        previousYear = formData.year;
+        generateProjectNumber();
+      }
+    }
+  });
+
+  // Generate the next available project number
+  async function generateProjectNumber() {
+    if (!formData.country || !formData.year) {
+      formData.project_number = '';
+      return;
+    }
+
+    isGenerating = true;
+
+    try {
+      const projectNumber = await generateNextProjectNumber(formData.country, formData.year);
+      formData.project_number = projectNumber;
+    } catch (error) {
+      logApiError('generate project number', error as Error);
+      operationActions.setError('Failed to generate project number');
+    } finally {
+      isGenerating = false;
+    }
+  }
+
+  // Force regenerate project number (for manual refresh)
+  async function regenerateProjectNumber() {
+    formData.project_number = ''; // Clear current number
+    await generateProjectNumber(); // Generate new one
+  }
+
+  // Country search handler
+  async function handleCountrySearch(searchText: string) {
+    if (!searchText || searchText.length < 2) {
+      countryOptions = [];
+      return;
+    }
+
+    try {
+      const results = await searchCountries(searchText);
+      countryOptions = results.map(country => ({
+        id: country.name,
+        name: country.name,
+        dial_code: country.dial_code
+      }));
+    } catch (error) {
+      logApiError('search countries', error as Error);
+      countryOptions = [];
+    }
+  }
+
+  // Area search handler - works independently
+  async function handleAreaSearch(searchText: string) {
+    if (!searchText || searchText.length < 2) {
+      areaOptions = [];
+      return;
+    }
+
+    try {
+      // Get suggestions for the selected country, or all if no country
+      const country = formData.country || null;
+      const results = await getAreaSuggestions(country);
+      areaOptions = results
+        .filter(area => area.toLowerCase().includes(searchText.toLowerCase()))
+        .map(area => ({ id: area, name: area }))
+        .slice(0, 10);
+    } catch (error) {
+      logApiError('get area suggestions', error as Error);
+      areaOptions = [];
+    }
+  }
+
+  // City search handler - works independently
+  async function handleCitySearch(searchText: string) {
+    if (!searchText || searchText.length < 2) {
+      cityOptions = [];
+      return;
+    }
+
+    try {
+      // Get suggestions for the selected country, or all if no country
+      const country = formData.country || null;
+      const results = await getCitySuggestions(country);
+      cityOptions = results
+        .filter(city => city.toLowerCase().includes(searchText.toLowerCase()))
+        .map(city => ({ id: city, name: city }))
+        .slice(0, 10);
+    } catch (error) {
+      logApiError('get city suggestions', error as Error);
+      cityOptions = [];
+    }
+  }
+
+  // Form submission handler
+  function handleSubmit(event: Event) {
+    event.preventDefault();
+
+    // If user typed in the fields but didn't select from dropdown, use the typed values
+    if (countrySearchText && !formData.country) {
+      formData.country = countrySearchText;
+    }
+    if (citySearchText && !formData.city) {
+      formData.city = citySearchText;
+    }
+    if (areaSearchText && !formData.area) {
+      formData.area = areaSearchText;
+    }
+
+    // Validate using the validation system
+    const errors = validateForm(formData, validationRules);
+
+    // Custom validation for project number
+    if (!formData.project_number) {
+      errors.project_number = 'Project number is required';
+    }
+
+    formErrors = errors;
+
+    if (hasValidationErrors(errors)) {
+      operationActions.setError('Please fix the validation errors above.');
+      return;
+    }
+
+    handleCreate();
+  }
+
+  // Create project with loading state
+  async function handleCreate() {
+    await withLoadingState(
+      async () => {
+        const projectNumber = parseProjectNumber(formData.project_number);
+        const project = buildProjectPayload(formData, projectNumber);
+
+        // Create project in database first
+        const result = await projectsActions.create(project);
+
+        // Check if project folder already exists
+        const folderExists = await checkProjectFolderExists(
+          formData.project_number,
+          formData.name_short
+        );
+
+        if (folderExists) {
+          // Store project data and show confirmation dialog
+          pendingProjectData = {
+            projectNumber: formData.project_number,
+            projectShortName: formData.name_short
+          };
+          showFolderConfirm = true;
+          operationActions.setMessage(
+            'Project created successfully! Folder already exists - confirm overwrite.'
+          );
+          return result;
+        } else {
+          // Create folder directly
+          await createProjectFolder(formData.project_number, formData.name_short);
+          operationActions.setMessage('Project and folder created successfully');
+          resetForm();
+          closeModal();
+          return result;
+        }
+      },
+      operationActions,
+      'saving'
+    );
+  }
+
+  // Create project folder
+  async function createProjectFolder(projectNumber: string, projectShortName: string) {
+    try {
+      await copyProjectTemplate(projectNumber, projectShortName);
+    } catch (error) {
+      logApiError('create project folder', error as Error);
+      operationActions.setError(`Project created but folder creation failed: ${error}`);
+    }
+  }
+
+  // Handle folder confirmation dialog
+  async function handleFolderConfirm(overwrite: boolean) {
+    showFolderConfirm = false;
+
+    if (overwrite && pendingProjectData) {
+      // Capture values for use in async callback (TypeScript type narrowing)
+      const projectNumber = pendingProjectData.projectNumber;
+      const projectShortName = pendingProjectData.projectShortName;
+
+      await withLoadingState(
+        async () => {
+          await createProjectFolder(projectNumber, projectShortName);
+          operationActions.setMessage(
+            'Project and folder created successfully (existing folder overwritten)'
+          );
+          resetForm();
+          closeModal();
+          return true;
+        },
+        operationActions,
+        'saving'
+      );
+    } else {
+      operationActions.setMessage('Project created successfully (folder creation skipped)');
+      resetForm();
+      closeModal();
+    }
+
+    pendingProjectData = null;
+  }
+
+  // Form management
+  function resetForm() {
+    formData = {
+      name: '',
+      name_short: '',
+      status: 'Lead',
+      area: '',
+      city: '',
+      country: '',
+      year: new Date().getFullYear() % 100,
+      project_number: '',
+      folder: ''
+    };
+
+    formErrors = {};
+    isModalReady = false; // Reset modal ready state
+    showFolderConfirm = false;
+    pendingProjectData = null;
+
+    // Reset tracking variables
+    previousCountry = '';
+    previousYear = 0;
+
+    // Clear search texts and options
+    countrySearchText = '';
+    areaSearchText = '';
+    citySearchText = '';
+    countryOptions = [];
+    areaOptions = [];
+    cityOptions = [];
+  }
+
+  function closeModal() {
+    resetForm();
+    operationActions.reset();
+    onclose?.();
+  }
+
+  // Initialize modal when it opens/closes
+  $effect(() => {
+    if (isOpen && !isModalReady) {
+      // Small delay to ensure modal is fully rendered before enabling auto-generation
+      setTimeout(() => {
+        isModalReady = true;
+      }, 100);
+    } else if (!isOpen) {
+      isModalReady = false;
+    }
+  });
+
+  // Sync search text with form values (in case they get out of sync)
+  $effect(() => {
+    if (formData.country && !countrySearchText) {
+      countrySearchText = formData.country;
+    }
+  });
+  $effect(() => {
+    if (formData.city && !citySearchText) {
+      citySearchText = formData.city;
+    }
+  });
+  $effect(() => {
+    if (formData.area && !areaSearchText) {
+      areaSearchText = formData.area;
+    }
+  });
+
+  // Typeahead handlers
+  function handleCountrySelect(data: {
+    id: string;
+    option: { id: string; [key: string]: unknown };
+  }) {
+    formData.country = data.option.name as string;
+    countrySearchText = data.option.name as string; // Keep search text in sync
+    // Don't clear area and city automatically - let user decide
+    // This was causing the area field to be cleared unexpectedly
+  }
+
+  function handleAreaSelect(data: { id: string; option: { id: string; [key: string]: unknown } }) {
+    formData.area = data.option.name as string;
+    areaSearchText = data.option.name as string; // Keep search text in sync
+  }
+
+  function handleCitySelect(data: { id: string; option: { id: string; [key: string]: unknown } }) {
+    formData.city = data.option.name as string;
+    citySearchText = data.option.name as string; // Keep search text in sync
+  }
+
+  // Clear handlers for typeahead fields
+  function handleCountryClear() {
+    formData.country = '';
+    countrySearchText = '';
+    // Also clear dependent fields
+    formData.area = '';
+    formData.city = '';
+    areaSearchText = '';
+    citySearchText = '';
+  }
+
+  function handleCityClear() {
+    formData.city = '';
+    citySearchText = '';
+  }
+
+  function handleAreaClear() {
+    formData.area = '';
+    areaSearchText = '';
+  }
+</script>
+
+<BaseModal {isOpen} title="New Project" maxWidth="500px" {zIndex} onclose={closeModal}>
+  <!-- Form -->
+  <form on:submit={handleSubmit} class="emittiv-form-section emittiv-form-section--wide">
+    <!-- PROJECT INFORMATION SECTION -->
+    <div>
+      <h3 class="emittiv-form-section__title">Project Information</h3>
+      <div class="emittiv-form-section">
+        <!-- Project Name -->
+        <FormInput
+          label="Project Name"
+          bind:value={formData.name}
+          placeholder="Full project name"
+          required
+          error={formErrors.name}
+        />
+
+        <!-- Short Name and Status -->
+        <div class="emittiv-form-grid">
+          <FormInput
+            label="Short Name"
+            bind:value={formData.name_short}
+            placeholder="Short name"
+            required
+            error={formErrors.name_short}
+          />
+
+          <FormSelect
+            label="Status"
+            bind:value={formData.status}
+            options={PROJECT_STATUS_OPTIONS}
+            required
+          />
+        </div>
+
+        <!-- Year and Project Number -->
+        <div style="display: grid; grid-template-columns: 80px 1fr; gap: 12px;">
+          <FormInput
+            label="Year"
+            type="number"
+            bind:value={formData.year}
+            placeholder="25"
+            min={20}
+            max={99}
+            required
+          />
+
+          <div>
+            <label
+              class="block font-medium text-emittiv-lighter"
+              style="font-size: 12px; margin-bottom: 4px;"
+            >
+              Project Number *
+            </label>
+            <div class="emittiv-input-group">
+              <input
+                type="text"
+                bind:value={formData.project_number}
+                placeholder="Auto-generated"
+                readonly
+                class="emittiv-input-group__input"
+              />
+              <button
+                type="button"
+                on:click={regenerateProjectNumber}
+                disabled={!formData.country || !formData.year || isGenerating}
+                class="emittiv-input-group__btn"
+                title="Regenerate project number"
+              >
+                {#if isGenerating}
+                  <div class="emittiv-spinner"></div>
+                {:else}
+                  ↻
+                {/if}
+              </button>
+            </div>
+            {#if formErrors.project_number}
+              <p class="text-red-400" style="font-size: 10px; margin-top: 2px;">
+                {formErrors.project_number}
+              </p>
+            {/if}
+          </div>
+        </div>
+
+        <!-- Folder Name -->
+        <FormInput
+          label="Folder Name"
+          bind:value={formData.folder}
+          placeholder="Auto-generated from project number and short name"
+          readonly
+        />
+      </div>
+    </div>
+
+    <!-- LOCATION DETAILS SECTION -->
+    <div>
+      <h3 class="emittiv-form-section__title">Location Details</h3>
+      <div class="emittiv-form-section">
+        <!-- Country Selection -->
+        <TypeaheadSelect
+          label="Country"
+          value=""
+          bind:searchText={countrySearchText}
+          options={countryOptions}
+          displayFields={['name']}
+          placeholder="Search countries..."
+          required
+          error={formErrors.country}
+          oninput={handleCountrySearch}
+          onselect={handleCountrySelect}
+          onclear={handleCountryClear}
+        >
+          <svelte:fragment slot="option" let:option>
+            <span>{option.name}</span>
+            <span class="text-emittiv-light text-xs ml-auto">+{option.dial_code}</span>
+          </svelte:fragment>
+        </TypeaheadSelect>
+
+        <!-- City and Area -->
+        <div class="emittiv-form-grid">
+          <TypeaheadSelect
+            label="City"
+            value=""
+            bind:searchText={citySearchText}
+            options={cityOptions}
+            displayFields={['name']}
+            placeholder="Search cities..."
+            required
+            error={formErrors.city}
+            oninput={handleCitySearch}
+            onselect={handleCitySelect}
+            onclear={handleCityClear}
+          />
+
+          <TypeaheadSelect
+            label="Area"
+            value=""
+            bind:searchText={areaSearchText}
+            options={areaOptions}
+            displayFields={['name']}
+            placeholder="Search areas..."
+            required
+            error={formErrors.area}
+            oninput={handleAreaSearch}
+            onselect={handleAreaSelect}
+            onclear={handleAreaClear}
+          />
+        </div>
+      </div>
+    </div>
+
+    <!-- Error/Success Messages -->
+    {#if $operationState.error}
+      <div class="emittiv-alert emittiv-alert--error">
+        {$operationState.error}
+      </div>
+    {/if}
+
+    {#if $operationState.message}
+      <div class="emittiv-alert emittiv-alert--success">
+        {$operationState.message}
+      </div>
+    {/if}
+
+    <!-- Folder Overwrite Confirmation -->
+    {#if showFolderConfirm}
+      <div class="emittiv-alert emittiv-alert--warning">
+        <p class="font-medium mb-2">Project folder already exists</p>
+        <p class="text-xs opacity-80 mb-3">
+          A folder for project "{pendingProjectData?.projectNumber}
+          {pendingProjectData?.projectShortName}" already exists. Do you want to overwrite it with a
+          fresh template?
+        </p>
+        <div class="flex gap-2">
+          <button
+            type="button"
+            on:click={() => handleFolderConfirm(true)}
+            class="emittiv-confirm-btn emittiv-confirm-btn--yellow"
+            disabled={$operationState.saving}
+          >
+            Yes, overwrite
+          </button>
+          <button
+            type="button"
+            on:click={() => handleFolderConfirm(false)}
+            class="emittiv-confirm-btn emittiv-confirm-btn--outline emittiv-confirm-btn--outline-yellow"
+            disabled={$operationState.saving}
+          >
+            No, skip folder creation
+          </button>
+        </div>
+      </div>
+    {/if}
+
+    <!-- Actions - Full Width Container -->
+    <div class="emittiv-modal__actions">
+      <div class="emittiv-modal__actions-group">
+        <Button
+          variant="secondary"
+          size="sm"
+          className=""
+          on:click={closeModal}
+          disabled={$operationState.saving || showFolderConfirm}
+        >
+          Cancel
+        </Button>
+
+        <Button
+          type="submit"
+          variant="primary"
+          size="sm"
+          className=""
+          disabled={$operationState.saving || isGenerating || showFolderConfirm}
+        >
+          {#if $operationState.saving}
+            <div class="emittiv-spinner-sm"></div>
+          {/if}
+          Create Project
+        </Button>
+      </div>
+    </div>
+  </form>
+</BaseModal>

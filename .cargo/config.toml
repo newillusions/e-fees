@@ -1,0 +1,4 @@
+# SurrealDB 4 embedded engines (kv-mem, used by tests) recurse deeply; the default 2 MiB
+# test-thread stack overflows (upstream surrealdb/surrealdb#7669). Upstream's own fix is this setting.
+[env]
+RUST_MIN_STACK = "8388608"

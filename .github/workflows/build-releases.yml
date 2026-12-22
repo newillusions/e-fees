@@ -1,0 +1,450 @@
+name: Build macOS and Windows Releases
+
+# This workflow runs on GitHub's free runners (macOS + Windows)
+# Builds stay as workflow artifacts (release-assets-*, update-manifest); scripts/publish-release.sh on a LAN
+# machine puts them online and updates both feeds. A manual run (workflow_dispatch) is a rehearsal:
+# it builds and signs everything and publishes nothing. update.json urls point at https://apps.emittiv.studio/releases/e-fees/<version>/.
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Version to build (e.g., 0.10.0)'
+        required: true
+        default: '0.10.0'
+
+jobs:
+  build-macos:
+    permissions:
+      contents: read
+    name: Build macOS (Apple Silicon + Intel)
+    runs-on: macos-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        target:
+          # Apple Silicon only - Intel dropped
+          - aarch64-apple-darwin  # Apple Silicon (M1/M2/M3)
+    outputs:
+      sig-aarch64: ${{ steps.get_sig.outputs.sig_aarch64 }}
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      # container-utils is vendored (vendor/container-utils/VENDORED.md) because the forge is not
+      # reachable from GitHub-hosted runners. e-fees-api/e-fees-scope Cargo.toml path deps
+      # resolve to ../../../container-utils/rust, i.e. $GITHUB_WORKSPACE/../../container-utils/rust.
+      - name: Provide container-utils (vendored copy)
+        run: |
+          mkdir -p "$GITHUB_WORKSPACE/../../container-utils"
+          cp -R vendor/container-utils/rust "$GITHUB_WORKSPACE/../../container-utils/rust"
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+
+      - name: Install dependencies
+        run: npm install
+
+      - name: Get version
+        id: version
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          INPUT_VERSION: ${{ github.event.inputs.version }}
+        run: |
+          if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
+            VERSION="$INPUT_VERSION"
+          else
+            VERSION="${GITHUB_REF#refs/tags/v}"
+            # The app compares its own version with the feed. If the tag differs from it, the
+            # app offers the same update at every start.
+            APP_VERSION="$(node -p "require('./src-tauri/tauri.conf.json').version")"
+            if [ "$VERSION" != "$APP_VERSION" ]; then
+              echo "::error::tag v$VERSION does not match version $APP_VERSION in src-tauri/tauri.conf.json"
+              exit 1
+            fi
+          fi
+          if ! [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$ ]]; then
+            echo "::error::invalid version '$VERSION' (expected x.y.z[-suffix])"
+            exit 1
+          fi
+          echo "VERSION=$VERSION" >> "$GITHUB_OUTPUT"
+
+      - name: Prepare release notes
+        id: notes
+        env:
+          VERSION: ${{ steps.version.outputs.VERSION }}
+        run: |
+          NOTES_FILE="release-notes/v${VERSION}.md"
+          if [ -f "$NOTES_FILE" ]; then
+            echo "Using curated release notes from $NOTES_FILE"
+            BODY="$(cat "$NOTES_FILE")"
+          else
+            echo "No curated notes at $NOTES_FILE - deriving from git log"
+            PREV_TAG="$(git describe --tags --abbrev=0 --exclude="v${VERSION}" 2>/dev/null || true)"
+            if [ -n "$PREV_TAG" ]; then
+              BODY="$(git log "${PREV_TAG}..HEAD" --pretty=format:'- %s' 2>/dev/null \
+                | grep -vE '^- (chore: bump version|chore: [Uu]pdate manifest|chore: lamp-off|Merge pull request)' || true)"
+            fi
+            if [ -z "${BODY:-}" ]; then
+              BODY="Release v${VERSION}"
+            fi
+          fi
+          printf '%s' "$BODY" > "$RUNNER_TEMP/release_notes.txt"
+          echo "Prepared $(wc -l < "$RUNNER_TEMP/release_notes.txt") line(s) of release notes"
+
+      - name: Build Tauri app
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+          # 2026-09-15 security pass: scope.ts no longer has a hardcoded
+          # fallback for these - see docs/development/SCOPE_API_CONFIG.md.
+          # Repo secrets, not Forgejo (this workflow is GitHub Actions only,
+          # the tagged-release path - the Forgejo PR/push CI never runs
+          # npm run tauri:build).
+          VITE_SCOPE_API_URL: ${{ secrets.VITE_SCOPE_API_URL }}
+          VITE_AILX_API_URL: ${{ secrets.VITE_AILX_API_URL }}
+          MATRIX_TARGET: ${{ matrix.target }}
+        run: npm run tauri:build -- --target ${MATRIX_TARGET}
+
+      - name: Fix code signature
+        env:
+          MATRIX_TARGET: ${{ matrix.target }}
+        run: |
+          # Find the .app bundle (workspace root target/, not src-tauri/target/)
+          APP_PATH=$(find target/${MATRIX_TARGET}/release/bundle/macos -name "*.app" -type d | head -1)
+          if [ -n "$APP_PATH" ]; then
+            echo "Re-signing $APP_PATH to fix CSResourcesFileMapped issue..."
+            codesign --force --deep --sign - --preserve-metadata=entitlements,requirements,flags,runtime "$APP_PATH"
+            codesign --verify --verbose=4 "$APP_PATH"
+          fi
+
+      - name: Recreate DMG with fixed signature
+        env:
+          MATRIX_TARGET: ${{ matrix.target }}
+        run: |
+          # Find the old DMG and app (workspace root target/, not src-tauri/target/)
+          DMG_PATH=$(find target/${MATRIX_TARGET}/release/bundle/dmg -name "*.dmg" | head -1)
+          APP_PATH=$(find target/${MATRIX_TARGET}/release/bundle/macos -name "*.app" -type d | head -1)
+
+          if [ -n "$DMG_PATH" ] && [ -n "$APP_PATH" ]; then
+            echo "Recreating DMG with re-signed app..."
+            DMG_DIR=$(dirname "$DMG_PATH")
+            DMG_NAME=$(basename "$DMG_PATH")
+
+            # Remove old DMG
+            rm "$DMG_PATH"
+
+            # Create new DMG with re-signed app
+            hdiutil create -volname "E-Fees" -srcfolder "$APP_PATH" -ov -format UDZO "$DMG_PATH"
+            echo "Created new DMG: $DMG_PATH"
+          fi
+
+      - name: Create archive name
+        id: archive
+        env:
+          MATRIX_TARGET: ${{ matrix.target }}
+          STEPS_VERSION_OUTPUTS_VERSION: ${{ steps.version.outputs.VERSION }}
+        run: |
+          if [ "${MATRIX_TARGET}" = "aarch64-apple-darwin" ]; then
+            echo "NAME=E-Fees_${STEPS_VERSION_OUTPUTS_VERSION}_aarch64" >> $GITHUB_OUTPUT
+            echo "ARCH=aarch64" >> $GITHUB_OUTPUT
+          else
+            echo "NAME=E-Fees_${STEPS_VERSION_OUTPUTS_VERSION}_x64" >> $GITHUB_OUTPUT
+            echo "ARCH=x64" >> $GITHUB_OUTPUT
+          fi
+
+      - name: Find artifacts
+        id: find_artifacts
+        env:
+          MATRIX_TARGET: ${{ matrix.target }}
+        run: |
+          DMG_PATH=$(find target/${MATRIX_TARGET}/release/bundle/dmg -name "*.dmg" | head -1)
+          TARGZ_PATH=$(find target/${MATRIX_TARGET}/release/bundle/macos -name "*.app.tar.gz" | head -1)
+          SIG_PATH=$(find target/${MATRIX_TARGET}/release/bundle/macos -name "*.app.tar.gz.sig" | head -1)
+          echo "DMG_PATH=$DMG_PATH" >> $GITHUB_OUTPUT
+          echo "TARGZ_PATH=$TARGZ_PATH" >> $GITHUB_OUTPUT
+          echo "SIG_PATH=$SIG_PATH" >> $GITHUB_OUTPUT
+
+      - name: Get signature
+        id: get_sig
+        env:
+          STEPS_FIND_ARTIFACTS_OUTPUTS_SIG_PATH: ${{ steps.find_artifacts.outputs.SIG_PATH }}
+          MATRIX_TARGET: ${{ matrix.target }}
+        run: |
+          if [ -f "${STEPS_FIND_ARTIFACTS_OUTPUTS_SIG_PATH}" ]; then
+            SIG=$(cat "${STEPS_FIND_ARTIFACTS_OUTPUTS_SIG_PATH}")
+            if [ "${MATRIX_TARGET}" = "aarch64-apple-darwin" ]; then
+              echo "sig_aarch64=$SIG" >> $GITHUB_OUTPUT
+            else
+              echo "sig_x86_64=$SIG" >> $GITHUB_OUTPUT
+            fi
+          fi
+
+      - name: Create checksum
+        env:
+          STEPS_FIND_ARTIFACTS_OUTPUTS_DMG_PATH: ${{ steps.find_artifacts.outputs.DMG_PATH }}
+          STEPS_ARCHIVE_OUTPUTS_NAME: ${{ steps.archive.outputs.NAME }}
+        run: |
+          cd $(dirname "${STEPS_FIND_ARTIFACTS_OUTPUTS_DMG_PATH}")
+          shasum -a 256 $(basename "${STEPS_FIND_ARTIFACTS_OUTPUTS_DMG_PATH}") > ${STEPS_ARCHIVE_OUTPUTS_NAME}.dmg.sha256
+
+      - name: Stage release assets
+        env:
+          VERSION: ${{ steps.version.outputs.VERSION }}
+          NAME: ${{ steps.archive.outputs.NAME }}
+          DMG_PATH: ${{ steps.find_artifacts.outputs.DMG_PATH }}
+          TARGZ_PATH: ${{ steps.find_artifacts.outputs.TARGZ_PATH }}
+          SIG_PATH: ${{ steps.find_artifacts.outputs.SIG_PATH }}
+        run: |
+          STAGE="$RUNNER_TEMP/release-assets"
+          rm -rf "$STAGE" && mkdir -p "$STAGE"
+          cp "$DMG_PATH" "$STAGE/$NAME.dmg"
+          if [ -f "$TARGZ_PATH" ]; then cp "$TARGZ_PATH" "$STAGE/$NAME.app.tar.gz"; fi
+          if [ -f "$SIG_PATH" ]; then cp "$SIG_PATH" "$STAGE/$NAME.app.tar.gz.sig"; fi
+          (cd "$(dirname "$DMG_PATH")" && cp "$NAME.dmg.sha256" "$STAGE/$NAME.dmg.sha256")
+
+      - name: Upload release assets (for scripts/publish-release.sh)
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-assets-macos
+          path: ${{ runner.temp }}/release-assets
+          retention-days: 14
+          if-no-files-found: error
+
+      - name: Upload artifacts (GitHub)
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: macos-${{ steps.archive.outputs.ARCH }}
+          path: |
+            ${{ steps.find_artifacts.outputs.DMG_PATH }}
+            ${{ steps.find_artifacts.outputs.TARGZ_PATH }}
+            ${{ steps.find_artifacts.outputs.SIG_PATH }}
+
+  build-windows:
+    permissions:
+      contents: read
+    name: Build Windows
+    runs-on: windows-latest
+    outputs:
+      sig-windows: ${{ steps.get_sig.outputs.sig_windows }}
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      # container-utils is vendored (vendor/container-utils/VENDORED.md) because the forge is not
+      # reachable from GitHub-hosted runners. e-fees-api/e-fees-scope Cargo.toml path deps
+      # resolve to ../../../container-utils/rust, i.e. $GITHUB_WORKSPACE/../../container-utils/rust.
+      - name: Provide container-utils (vendored copy)
+        shell: bash
+        run: |
+          mkdir -p "$GITHUB_WORKSPACE/../../container-utils"
+          cp -R vendor/container-utils/rust "$GITHUB_WORKSPACE/../../container-utils/rust"
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Install dependencies
+        run: npm install
+
+      - name: Get version
+        id: version
+        shell: bash
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          INPUT_VERSION: ${{ github.event.inputs.version }}
+        run: |
+          if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
+            VERSION="$INPUT_VERSION"
+          else
+            VERSION="${GITHUB_REF#refs/tags/v}"
+            # The app compares its own version with the feed. If the tag differs from it, the
+            # app offers the same update at every start.
+            APP_VERSION="$(node -p "require('./src-tauri/tauri.conf.json').version")"
+            if [ "$VERSION" != "$APP_VERSION" ]; then
+              echo "::error::tag v$VERSION does not match version $APP_VERSION in src-tauri/tauri.conf.json"
+              exit 1
+            fi
+          fi
+          if ! [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$ ]]; then
+            echo "::error::invalid version '$VERSION' (expected x.y.z[-suffix])"
+            exit 1
+          fi
+          echo "VERSION=$VERSION" >> "$GITHUB_OUTPUT"
+
+      - name: Prepare release notes
+        id: notes
+        shell: bash
+        env:
+          VERSION: ${{ steps.version.outputs.VERSION }}
+        run: |
+          NOTES_FILE="release-notes/v${VERSION}.md"
+          if [ -f "$NOTES_FILE" ]; then
+            echo "Using curated release notes from $NOTES_FILE"
+            BODY="$(cat "$NOTES_FILE")"
+          else
+            echo "No curated notes at $NOTES_FILE - deriving from git log"
+            PREV_TAG="$(git describe --tags --abbrev=0 --exclude="v${VERSION}" 2>/dev/null || true)"
+            if [ -n "$PREV_TAG" ]; then
+              BODY="$(git log "${PREV_TAG}..HEAD" --pretty=format:'- %s' 2>/dev/null \
+                | grep -vE '^- (chore: bump version|chore: [Uu]pdate manifest|chore: lamp-off|Merge pull request)' || true)"
+            fi
+            if [ -z "${BODY:-}" ]; then
+              BODY="Release v${VERSION}"
+            fi
+          fi
+          printf '%s' "$BODY" > "$RUNNER_TEMP/release_notes.txt"
+          echo "Prepared $(wc -l < "$RUNNER_TEMP/release_notes.txt") line(s) of release notes"
+
+      - name: Build Tauri app
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+          # See the macOS job's Build Tauri app step above for why.
+          VITE_SCOPE_API_URL: ${{ secrets.VITE_SCOPE_API_URL }}
+          VITE_AILX_API_URL: ${{ secrets.VITE_AILX_API_URL }}
+        run: npm run tauri:build
+
+      - name: Find installers
+        id: find_installers
+        shell: bash
+        run: |
+          MSI_PATH=$(find target/release/bundle/msi -name "*.msi" | head -1)
+          NSIS_PATH=$(find target/release/bundle/nsis -name "*-setup.exe" | head -1)
+          NSIS_SIG=$(find target/release/bundle/nsis -name "*-setup.exe.sig" | head -1)
+          echo "MSI_PATH=$MSI_PATH" >> $GITHUB_OUTPUT
+          echo "NSIS_PATH=$NSIS_PATH" >> $GITHUB_OUTPUT
+          echo "NSIS_SIG=$NSIS_SIG" >> $GITHUB_OUTPUT
+
+      - name: Get signature
+        id: get_sig
+        shell: bash
+        env:
+          STEPS_FIND_INSTALLERS_OUTPUTS_NSIS_SIG: ${{ steps.find_installers.outputs.NSIS_SIG }}
+        run: |
+          if [ -f "${STEPS_FIND_INSTALLERS_OUTPUTS_NSIS_SIG}" ]; then
+            SIG=$(cat "${STEPS_FIND_INSTALLERS_OUTPUTS_NSIS_SIG}")
+            echo "sig_windows=$SIG" >> $GITHUB_OUTPUT
+          fi
+
+      - name: Stage release assets
+        shell: bash
+        env:
+          VERSION: ${{ steps.version.outputs.VERSION }}
+          MSI_PATH: ${{ steps.find_installers.outputs.MSI_PATH }}
+          NSIS_PATH: ${{ steps.find_installers.outputs.NSIS_PATH }}
+          NSIS_SIG: ${{ steps.find_installers.outputs.NSIS_SIG }}
+        run: |
+          STAGE="$RUNNER_TEMP/release-assets"
+          rm -rf "$STAGE" && mkdir -p "$STAGE"
+          cp "$MSI_PATH" "$STAGE/E-Fees_${VERSION}_x64.msi"
+          cp "$NSIS_PATH" "$STAGE/E-Fees_${VERSION}_x64-setup.exe"
+          if [ -f "$NSIS_SIG" ]; then cp "$NSIS_SIG" "$STAGE/E-Fees_${VERSION}_x64-setup.exe.sig"; fi
+
+      - name: Upload release assets (for scripts/publish-release.sh)
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-assets-windows
+          path: ${{ runner.temp }}/release-assets
+          retention-days: 14
+          if-no-files-found: error
+
+      - name: Upload artifacts (GitHub)
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: windows
+          path: |
+            ${{ steps.find_installers.outputs.MSI_PATH }}
+            ${{ steps.find_installers.outputs.NSIS_PATH }}
+            ${{ steps.find_installers.outputs.NSIS_SIG }}
+
+  update-manifest:
+    name: Update manifest
+    needs: [build-macos, build-windows]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    if: success()
+    steps:
+      - name: Get version
+        id: version
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          INPUT_VERSION: ${{ github.event.inputs.version }}
+        run: |
+          if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
+            VERSION="$INPUT_VERSION"
+          else
+            VERSION="${GITHUB_REF#refs/tags/v}"
+          fi
+          if ! [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$ ]]; then
+            echo "::error::invalid version '$VERSION' (expected x.y.z[-suffix])"
+            exit 1
+          fi
+          echo "VERSION=$VERSION" >> "$GITHUB_OUTPUT"
+
+      - name: Generate and display update.json
+        id: generate
+        env:
+          STEPS_VERSION_OUTPUTS_VERSION: ${{ steps.version.outputs.VERSION }}
+          NEEDS_BUILD_MACOS_OUTPUTS_SIG_AARCH64: ${{ needs.build-macos.outputs.sig-aarch64 }}
+          NEEDS_BUILD_WINDOWS_OUTPUTS_SIG_WINDOWS: ${{ needs.build-windows.outputs.sig-windows }}
+        run: |
+          VERSION="${STEPS_VERSION_OUTPUTS_VERSION}"
+          PUB_DATE=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+          SIG_AARCH64="${NEEDS_BUILD_MACOS_OUTPUTS_SIG_AARCH64}"
+          SIG_WIN="${NEEDS_BUILD_WINDOWS_OUTPUTS_SIG_WINDOWS}"
+
+          cat > update.json << EOF
+          {
+            "version": "$VERSION",
+            "notes": "Release v$VERSION",
+            "pub_date": "$PUB_DATE",
+            "platforms": {
+              "darwin-aarch64": {
+                "signature": "$SIG_AARCH64",
+                "url": "https://apps.emittiv.studio/releases/e-fees/$VERSION/E-Fees_${VERSION}_aarch64.app.tar.gz"
+              },
+              "windows-x86_64": {
+                "signature": "$SIG_WIN",
+                "url": "https://apps.emittiv.studio/releases/e-fees/$VERSION/E-Fees_${VERSION}_x64-setup.exe"
+              }
+            }
+          }
+          EOF
+
+          echo "Generated update.json:"
+          cat update.json
+
+      - name: Upload update.json as artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: update-manifest
+          path: update.json
+
+      # This job must NOT publish the manifest. Installed copies up to 0.18.5 read update.json from
+      # this repo's main branch, so writing it here would offer them installers that are not online
+      # yet (and a manual rehearsal run would offer them a test build). scripts/publish-release.sh
+      # writes both feeds after it has downloaded the installers from their public addresses.

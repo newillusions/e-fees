@@ -1,0 +1,3505 @@
+@import url('https://fonts.googleapis.com/css2?family=Ubuntu:wght@300;400;500;700&family=Montserrat:wght@300;400;500;600;700&display=swap');
+
+/* Cascade layer order: utilities override components override base */
+@layer base, components, utilities;
+
+/* Emittiv CSS Custom Properties */
+:root {
+  /* Colors — Mocha tinting at base/surface level only; borders/text stay neutral */
+  --emittiv-black: #11111b; /* Mocha Crust — deepest background */
+  --emittiv-darker: #1e1e2e; /* Mocha Base — card/panel backgrounds */
+  --emittiv-dark: #666; /* neutral — borders, dividers */
+  --emittiv-light: #999; /* neutral — muted text, icons */
+  --emittiv-lighter: #ccc; /* neutral — secondary text */
+  --emittiv-white: #fff; /* neutral — primary text */
+  --emittiv-splash: #ff9900; /* Emittiv brand orange — unchanged */
+
+  /* Typography */
+  --font-heading: 'Ubuntu', system-ui, sans-serif;
+  --font-body: 'Montserrat', sans-serif;
+
+  /* Spacing — fixed px for desktop (OS handles DPI scaling) */
+  --spacing-xs: 4px;
+  --spacing-sm: 8px;
+  --spacing-md: 16px;
+  --spacing-lg: 24px;
+  --spacing-xl: 32px;
+  --spacing-2xl: 48px;
+  --spacing-3xl: 64px;
+
+  /* Transitions */
+  --transition-smooth: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+  --transition-fast: all 0.15s cubic-bezier(0.4, 0, 0.2, 1);
+
+  /* Semantic colours — Catppuccin Mocha accents */
+  --color-success: #a6e3a1;
+  --color-warning: #f9e2af;
+  --color-error: #f38ba8;
+  --color-danger: #f38ba8;
+  --color-info: #89b4fa;
+  --color-splash-hover: #e68a00;
+  --color-splash-active: #cc7a00;
+
+  /* Stat icon accents */
+  --color-stat-projects: #89b4fa;
+  --color-stat-proposals: var(--emittiv-splash);
+  --color-stat-companies: #94e2d5;
+  --color-stat-contacts: #cba6f7;
+
+  /* Status badge accents */
+  --color-status-lead: #89b4fa;
+  --color-status-draft: #89b4fa;
+  --color-status-rfp: #fab387;
+  --color-status-sent: #fab387;
+  --color-status-negotiation: #cba6f7;
+  --color-status-awarded: #a6e3a1;
+  --color-status-accepted: #a6e3a1;
+  --color-status-lost: #f38ba8;
+  --color-status-rejected: #f38ba8;
+  --color-status-no-response: #6c7086;
+
+  /* Payment status */
+  --color-status-invoiced: #f9e2af;
+  --color-status-paid: #a6e3a1;
+  --color-status-pending: var(--emittiv-light);
+
+  /* Overlay values */
+  --overlay-subtle: rgba(0, 0, 0, 0.15);
+  --overlay-light: rgba(0, 0, 0, 0.2);
+  --overlay-medium: rgba(0, 0, 0, 0.3);
+  --overlay-backdrop: rgba(0, 0, 0, 0.5);
+  --overlay-dark: rgba(0, 0, 0, 0.6);
+  --splash-tint: rgba(255, 153, 0, 0.1);
+  --splash-glow: rgba(255, 153, 0, 0.3);
+
+  /* Shadows */
+  --shadow-glow: 0 0 20px rgba(255, 153, 0, 0.3);
+  --shadow-card: 0 4px 6px -1px rgba(0, 0, 0, 0.1), 0 2px 4px -1px rgba(0, 0, 0, 0.06);
+  --shadow-card-hover: 0 10px 25px rgba(255, 153, 0, 0.1);
+
+  /* Gradients — Catppuccin Mocha surface ramp */
+  --gradient-main: linear-gradient(
+    160deg,
+    #11111b 0%,
+    #181825 55%,
+    #1e1e2e 100%
+  ); /* Crust → Mantle → Base */
+  --gradient-header: linear-gradient(
+    90deg,
+    #11111b 0%,
+    #1e1e2e 100%
+  ); /* Crust → Base, horizontal */
+  --gradient-content: linear-gradient(
+    180deg,
+    rgba(30, 30, 46, 0.5),
+    rgba(17, 17, 27, 0.5)
+  ); /* Base → Crust translucent */
+  --gradient-sidebar: #181825; /* Mocha Mantle (solid) */
+  --gradient-glass: linear-gradient(135deg, rgba(255, 255, 255, 0.1), rgba(255, 255, 255, 0.05));
+}
+
+@layer base {
+  /* Minimal reset (replaces Tailwind Preflight) */
+  *,
+  *::before,
+  *::after {
+    box-sizing: border-box;
+    margin: 0;
+    padding: 0;
+  }
+
+  html {
+    background: transparent;
+    color: var(--emittiv-white);
+    font-size: 16px;
+    line-height: 1.5;
+    font-family: var(--font-body);
+    -webkit-text-size-adjust: 100%;
+    tab-size: 4;
+  }
+
+  body {
+    font-family: var(--font-body);
+    min-height: 100vh;
+    background: var(--gradient-main);
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    overflow: hidden;
+  }
+
+  h1,
+  h2,
+  h3,
+  h4,
+  h5,
+  h6 {
+    font-family: var(--font-heading);
+    font-weight: 600;
+    font-size: inherit;
+  }
+
+  a {
+    color: inherit;
+    text-decoration: inherit;
+  }
+  b,
+  strong {
+    font-weight: 700;
+  }
+
+  button,
+  input,
+  optgroup,
+  select,
+  textarea {
+    font-family: inherit;
+    font-size: 100%;
+    line-height: inherit;
+    color: inherit;
+    margin: 0;
+    padding: 0;
+  }
+
+  button,
+  [role='button'] {
+    cursor: pointer;
+  }
+  button,
+  select {
+    text-transform: none;
+  }
+  button {
+    background: transparent;
+    border: none;
+  }
+
+  img,
+  svg,
+  video {
+    display: block;
+    max-width: 100%;
+  }
+
+  table {
+    border-collapse: collapse;
+    border-spacing: 0;
+  }
+  hr {
+    border: none;
+    border-top: 1px solid var(--emittiv-dark);
+  }
+
+  /* Focus styles */
+  *:focus {
+    outline: none;
+  }
+
+  *:focus-visible {
+    outline: 2px solid var(--emittiv-splash);
+    outline-offset: 2px;
+    border-radius: 4px;
+  }
+}
+
+/* Component Styles */
+@layer components {
+  .glass-container {
+    background: var(--gradient-main);
+  }
+
+  .glass-sidebar {
+    background: var(--gradient-sidebar);
+    border-right: 1px solid var(--emittiv-darker);
+  }
+
+  .glass-header {
+    background: var(--gradient-header);
+  }
+
+  .glass-content {
+    background: var(--gradient-content);
+  }
+
+  /* Emittiv Design Patterns */
+  .emittiv-card {
+    background-color: var(--emittiv-darker);
+    border: 1px solid var(--emittiv-dark);
+    border-radius: 8px;
+    padding: var(--spacing-lg);
+    transition: var(--transition-smooth);
+    box-shadow: var(--shadow-card);
+  }
+
+  .emittiv-card:hover {
+    border-color: var(--emittiv-splash);
+    transform: translateY(-2px);
+    box-shadow: var(--shadow-card-hover);
+  }
+
+  /* Smooth transitions */
+  .transition-smooth {
+    transition: var(--transition-smooth);
+  }
+
+  .transition-fast {
+    transition: var(--transition-fast);
+  }
+
+  /* Loading skeleton */
+  .skeleton {
+    background: linear-gradient(
+      90deg,
+      var(--emittiv-darker) 25%,
+      var(--emittiv-dark) 50%,
+      var(--emittiv-darker) 75%
+    );
+    background-size: 200% 100%;
+    animation: skeleton-loading 1.5s infinite;
+    border-radius: 4px;
+  }
+
+  @keyframes skeleton-loading {
+    0% {
+      background-position: 200% 0;
+    }
+    100% {
+      background-position: -200% 0;
+    }
+  }
+
+  /* Page transitions */
+  .page-enter {
+    animation: pageEnter 0.5s ease-out;
+  }
+
+  .page-exit {
+    animation: pageExit 0.5s ease-in;
+  }
+
+  @keyframes pageEnter {
+    from {
+      opacity: 0;
+    }
+    to {
+      opacity: 1;
+    }
+  }
+
+  @keyframes pageExit {
+    from {
+      opacity: 1;
+    }
+    to {
+      opacity: 0;
+    }
+  }
+
+  /* Status indicators */
+  .status-connected {
+    color: var(--emittiv-splash);
+    animation: pulse 2s infinite;
+  }
+
+  .status-disconnected {
+    color: var(--color-error);
+  }
+
+  @keyframes pulse {
+    0%,
+    100% {
+      opacity: 1;
+    }
+    50% {
+      opacity: 0.5;
+    }
+  }
+
+  /* Hover effects */
+  .hover-lift {
+    transition: var(--transition-smooth);
+  }
+  .hover-lift:hover {
+    transform: translateY(-2px);
+  }
+
+  .hover-glow {
+    transition: var(--transition-smooth);
+  }
+  .hover-glow:hover {
+    box-shadow: var(--shadow-glow);
+  }
+
+  /* List card specific styling - maintains original dark background */
+  .list-card {
+    background-color: var(--emittiv-black);
+    border: 1px solid var(--emittiv-dark);
+    border-radius: 12px;
+    transition:
+      background-color 0.5s ease-in-out,
+      border-color 0.3s ease-in-out,
+      transform 0.3s ease-in-out,
+      box-shadow 0.3s ease-in-out;
+  }
+
+  .list-card:hover {
+    background-color: var(--emittiv-darker);
+    border-color: var(--emittiv-splash);
+    transform: translateY(-2px);
+    box-shadow: var(--shadow-card-hover);
+  }
+
+  .list-card:active {
+    transform: translateY(-1px);
+    transition: transform 0.1s ease-in-out;
+  }
+
+  /* Navigation active states */
+  .nav-active {
+    background: linear-gradient(90deg, transparent, var(--splash-tint), transparent);
+    border-right: 2px solid var(--emittiv-splash);
+    color: var(--emittiv-splash);
+  }
+
+  .nav-inactive {
+    color: var(--emittiv-lighter);
+    transition: var(--transition-smooth);
+    border-right: 2px solid transparent;
+  }
+
+  .nav-inactive:hover {
+    color: var(--emittiv-white);
+    background-color: rgba(51, 51, 51, 0.5);
+  }
+
+  /* Custom Checkbox Styling - Fixed pixel sizes for DPI consistency */
+  .emittiv-checkbox {
+    appearance: none;
+    -webkit-appearance: none;
+    width: 14px !important;
+    height: 14px !important;
+    min-width: 14px;
+    min-height: 14px;
+    max-width: 14px;
+    max-height: 14px;
+    background-color: var(--emittiv-darker);
+    border: 1px solid var(--emittiv-dark);
+    border-radius: 3px;
+    cursor: pointer;
+    position: relative;
+    transition: all 0.15s ease-in-out;
+    flex-shrink: 0;
+  }
+
+  .emittiv-checkbox:hover {
+    border-color: var(--emittiv-splash);
+  }
+
+  .emittiv-checkbox:focus-visible {
+    outline: none;
+    border-color: var(--emittiv-splash);
+    box-shadow: 0 0 0 2px rgba(255, 153, 0, 0.2);
+  }
+
+  .emittiv-checkbox:checked {
+    background-color: var(--emittiv-splash);
+    border-color: var(--emittiv-splash);
+  }
+
+  .emittiv-checkbox:checked::after {
+    content: '';
+    position: absolute;
+    left: 4px;
+    top: 1px;
+    width: 4px;
+    height: 8px;
+    border: solid var(--emittiv-black);
+    border-width: 0 2px 2px 0;
+    transform: rotate(45deg);
+  }
+
+  .emittiv-checkbox:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+  }
+
+  .emittiv-checkbox:disabled:hover {
+    border-color: var(--emittiv-dark);
+  }
+
+  /* Small checkbox variant */
+  .emittiv-checkbox-sm {
+    width: 12px !important;
+    height: 12px !important;
+    min-width: 12px;
+    min-height: 12px;
+    max-width: 12px;
+    max-height: 12px;
+  }
+
+  .emittiv-checkbox-sm:checked::after {
+    left: 3px;
+    top: 0px;
+    width: 3px;
+    height: 7px;
+    border-width: 0 1.5px 1.5px 0;
+  }
+
+  /* ========================================
+     FORM STYLES - Unified form element styling
+     Based on SettingsModal reference design
+     ======================================== */
+
+  /* Form Input - Standard text input styling */
+  .emittiv-input {
+    width: 100%;
+    height: 32px;
+    padding: 8px 12px;
+    font-size: 12px;
+    background-color: var(--emittiv-dark);
+    border: 1px solid var(--emittiv-dark);
+    border-radius: 4px;
+    color: var(--emittiv-white);
+    transition: all 0.15s ease-in-out;
+  }
+
+  .emittiv-input::placeholder {
+    color: var(--emittiv-light);
+  }
+
+  .emittiv-input:focus {
+    outline: none;
+    border-color: var(--emittiv-splash);
+    box-shadow: 0 0 0 1px var(--emittiv-splash);
+  }
+
+  .emittiv-input:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+  }
+
+  .emittiv-input--readonly {
+    background-color: var(--emittiv-darker);
+    opacity: 0.6;
+  }
+
+  .emittiv-input--error {
+    border-color: var(--color-error);
+  }
+
+  /* Form Select - Dropdown styling */
+  .emittiv-select {
+    width: 100%;
+    height: 32px !important;
+    padding: 6px 8px !important;
+    font-size: 12px !important;
+    background-color: var(--overlay-subtle);
+    border: 1px solid transparent;
+    border-radius: 4px;
+    color: var(--emittiv-white);
+    cursor: pointer;
+    transition: all 0.15s ease-in-out;
+    appearance: none;
+    background-image: url("data:image/svg+xml,%3csvg xmlns='http://www.w3.org/2000/svg' fill='none' viewBox='0 0 20 20'%3e%3cpath stroke='%23999' stroke-linecap='round' stroke-linejoin='round' stroke-width='1.5' d='M6 8l4 4 4-4'/%3e%3c/svg%3e");
+    background-position: right 8px center;
+    background-repeat: no-repeat;
+    background-size: 16px;
+    padding-right: 32px !important;
+  }
+
+  .emittiv-select:focus {
+    outline: none;
+    border-color: var(--emittiv-splash);
+    box-shadow: 0 0 0 1px var(--emittiv-splash);
+  }
+
+  .emittiv-select:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+  }
+
+  .emittiv-select--error {
+    border-color: var(--color-error);
+  }
+
+  /* Form Textarea - Multi-line input styling */
+  .emittiv-textarea {
+    width: 100%;
+    min-height: 80px;
+    padding: 8px 12px !important;
+    font-size: 12px !important;
+    background-color: var(--emittiv-darker);
+    border: 1px solid var(--emittiv-dark);
+    border-radius: 4px;
+    color: var(--emittiv-white);
+    resize: vertical;
+    transition: border-color 0.15s ease-in-out;
+  }
+
+  .emittiv-textarea::placeholder {
+    color: var(--emittiv-light);
+  }
+
+  .emittiv-textarea:focus {
+    outline: none;
+    border-color: var(--emittiv-splash);
+  }
+
+  .emittiv-textarea--error {
+    border-color: var(--color-error);
+  }
+
+  /* Form Label - Consistent label styling */
+  .emittiv-label {
+    display: block;
+    font-size: 12px !important;
+    font-weight: 500;
+    color: var(--emittiv-lighter);
+    margin-bottom: 4px !important;
+  }
+
+  .emittiv-label--required::after {
+    content: ' *';
+    color: var(--color-error);
+  }
+
+  /* Form Error Message */
+  .emittiv-error {
+    font-size: 10px !important;
+    color: var(--color-error);
+    margin-top: 2px !important;
+  }
+
+  /* Form Section - Group of related fields */
+  .emittiv-form-section {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+
+  .emittiv-form-section__title {
+    font-size: 14px !important;
+    font-weight: 500;
+    color: var(--emittiv-white);
+    margin-bottom: 12px !important;
+  }
+
+  .emittiv-form-section__subtitle {
+    font-size: 11px !important;
+    color: var(--emittiv-light);
+    margin-top: -6px;
+    margin-bottom: 12px !important;
+  }
+
+  /* Form Grid - Two column layout */
+  .emittiv-form-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 12px;
+  }
+
+  .emittiv-form-grid--3col {
+    grid-template-columns: 1fr 1fr 1fr;
+  }
+
+  .emittiv-form-grid--full {
+    grid-column: span 2;
+  }
+
+  /* Form section with wider gap (e.g. top-level form) */
+  .emittiv-form-section--wide {
+    gap: 16px;
+  }
+
+  /* Inline row with small gap (typeahead + button pairs) */
+  .emittiv-form-row {
+    display: flex;
+    position: relative;
+    gap: 8px;
+  }
+
+  /* Modal action bar */
+  .emittiv-modal__actions {
+    height: 40px;
+    width: 100%;
+  }
+
+  .emittiv-modal__actions-group {
+    display: flex;
+    justify-content: flex-end;
+    align-items: stretch;
+    height: 100%;
+    gap: 12px;
+  }
+
+  .emittiv-modal__actions-group--between {
+    justify-content: space-between;
+  }
+
+  /* Alert text spacing */
+  .emittiv-alert__title {
+    font-weight: 500;
+    margin-bottom: 4px;
+  }
+
+  .emittiv-alert__subtitle {
+    font-size: 12px;
+    opacity: 0.8;
+    margin-bottom: 8px;
+  }
+
+  /* Spinner variant for light backgrounds */
+  .emittiv-spinner-sm--light {
+    border-color: white;
+    border-top-color: transparent;
+  }
+
+  /* Form field with suffix (e.g. input + "%" or input + "AED") */
+  .emittiv-field-suffix {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+
+  .emittiv-field-suffix__unit {
+    font-size: 12px;
+    color: var(--emittiv-light);
+    flex-shrink: 0;
+  }
+
+  /* Compact inline calculator row */
+  .emittiv-calc-row {
+    display: flex;
+    align-items: flex-end;
+    gap: 16px;
+    flex-wrap: wrap;
+  }
+
+  .emittiv-calc-field {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+
+  .emittiv-calc-field--fee input {
+    width: 140px;
+  }
+
+  .emittiv-calc-field--currency select {
+    width: 100px;
+  }
+
+  .emittiv-calc-field--pct {
+    width: auto;
+  }
+
+  .emittiv-calc-field--quoted {
+    margin-left: auto;
+    text-align: right;
+  }
+
+  .emittiv-calc-quoted {
+    font-size: 14px;
+    font-weight: 600;
+    color: var(--emittiv-splash);
+    white-space: nowrap;
+  }
+
+  /* Exchange Rate Input Group */
+  .emittiv-exchange-rate-input {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .emittiv-exchange-rate-input .emittiv-input {
+    width: 120px;
+  }
+
+  /* Inline action buttons (Use Live, Lock/Unlock) */
+  .emittiv-btn-inline {
+    font-size: 11px;
+    padding: 2px 8px;
+    border-radius: 3px;
+    border: 1px solid var(--emittiv-dark);
+    background: var(--emittiv-darker);
+    color: var(--emittiv-splash);
+    cursor: pointer;
+    white-space: nowrap;
+    transition:
+      border-color 300ms cubic-bezier(0.4, 0, 0.2, 1),
+      background-color 300ms cubic-bezier(0.4, 0, 0.2, 1);
+  }
+
+  .emittiv-btn-inline:hover {
+    border-color: var(--emittiv-splash);
+    background: var(--emittiv-black);
+  }
+
+  .emittiv-btn-inline--warn {
+    color: var(--emittiv-light);
+  }
+
+  .emittiv-btn-inline--warn:hover {
+    border-color: var(--emittiv-light);
+  }
+
+  /* Rate lock display */
+  .emittiv-rate-lock {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  /* Rate lock badge (used in summary panel) */
+  .emittiv-rate-lock-badge {
+    display: inline-block;
+    font-size: 9px;
+    padding: 1px 5px;
+    border-radius: 3px;
+    background: var(--emittiv-darker);
+    border: 1px solid var(--emittiv-dark);
+    color: var(--emittiv-light);
+    text-transform: uppercase;
+    letter-spacing: 0.5px;
+    vertical-align: middle;
+    margin-left: 4px;
+  }
+
+  /* Summary Bar */
+  .emittiv-summary-bar {
+    width: 100%;
+    background-color: var(--emittiv-darker);
+    border: 1px solid var(--emittiv-dark);
+    border-radius: 4px;
+    padding: 6px 12px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    cursor: pointer;
+    transition: border-color 300ms cubic-bezier(0.4, 0, 0.2, 1);
+  }
+
+  .emittiv-summary-bar:hover {
+    border-color: var(--emittiv-splash);
+  }
+
+  .emittiv-summary-bar--empty {
+    justify-content: center;
+    cursor: default;
+  }
+
+  .emittiv-summary-bar--empty:hover {
+    border-color: var(--emittiv-dark);
+  }
+
+  .emittiv-summary-bar__items {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    font-size: 12px;
+  }
+
+  .emittiv-summary-bar__currency {
+    font-size: 10px;
+    font-weight: 600;
+    color: var(--emittiv-light);
+    background-color: rgba(255, 255, 255, 0.08);
+    padding: 2px 6px;
+    border-radius: 3px;
+    letter-spacing: 0.5px;
+  }
+
+  .emittiv-summary-bar__item {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+  }
+
+  .emittiv-summary-bar__label {
+    color: var(--emittiv-light);
+    font-size: 11px;
+  }
+
+  .emittiv-summary-bar__value {
+    color: var(--emittiv-white);
+    font-weight: 500;
+    font-size: 12px;
+  }
+
+  .emittiv-summary-bar__value--accent {
+    color: var(--emittiv-splash);
+  }
+
+  .emittiv-summary-bar__value--bold {
+    font-weight: 700;
+  }
+
+  .emittiv-summary-bar__sep {
+    width: 1px;
+    height: 14px;
+    background-color: var(--emittiv-dark);
+    flex-shrink: 0;
+  }
+
+  .emittiv-summary-bar__total {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    margin-left: auto;
+    flex-shrink: 0;
+  }
+
+  .emittiv-summary-bar__total .emittiv-summary-bar__label {
+    font-weight: 600;
+    font-size: 11px;
+  }
+
+  .emittiv-summary-bar__converted {
+    font-size: 11px;
+    font-weight: 500;
+    color: var(--emittiv-lighter);
+    margin-left: 6px;
+  }
+
+  .emittiv-summary-bar__chevron {
+    width: 14px;
+    height: 14px;
+    color: var(--emittiv-light);
+    flex-shrink: 0;
+  }
+
+  /* Tab button - for tabbed panel navigation */
+  .emittiv-tab {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 8px 12px;
+    border-radius: 4px 4px 0 0;
+    font-size: 14px;
+    font-weight: 500;
+    color: var(--emittiv-light);
+    background: transparent;
+    border: none;
+    cursor: pointer;
+    transition: color 200ms ease;
+  }
+
+  .emittiv-tab:hover {
+    color: var(--emittiv-white);
+  }
+
+  .emittiv-tab--active {
+    background: var(--emittiv-black);
+    color: var(--emittiv-splash);
+  }
+
+  .emittiv-tab__icon {
+    width: 16px;
+    height: 16px;
+  }
+
+  /* Summary panel - ledger-style label/value rows */
+  .emittiv-summary-line {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+
+  .emittiv-summary-line--sub {
+    padding-left: 16px;
+    font-size: 14px;
+  }
+
+  .emittiv-summary-line--total {
+    border-top: 1px solid var(--emittiv-dark);
+    padding-top: 8px;
+  }
+
+  .emittiv-summary-section {
+    border-top: 1px solid var(--emittiv-dark);
+    padding-top: 16px;
+  }
+
+  .emittiv-summary-highlight {
+    background: var(--overlay-medium);
+    border-radius: 8px;
+    padding: 16px;
+  }
+
+  /* Compact form divider */
+  .emittiv-form-divider {
+    border-top: 1px solid rgba(102, 102, 102, 0.5);
+    padding-top: 8px;
+    margin-top: 8px;
+  }
+
+  /* Form Actions - Button container at bottom */
+  .emittiv-form-actions {
+    display: flex;
+    justify-content: flex-end;
+    gap: 12px;
+    padding-top: 16px;
+    margin-top: 8px;
+    border-top: 1px solid var(--emittiv-dark);
+  }
+
+  .emittiv-form-actions--spread {
+    justify-content: space-between;
+  }
+
+  /* Button Styles - Consistent button sizing */
+  /* Button Base - Fixed px values for desktop app scaling */
+  .emittiv-btn {
+    border-radius: 4px;
+    font-weight: 500;
+    cursor: pointer;
+    transition: all 0.15s ease-in-out;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 4px;
+    outline: none;
+  }
+
+  .emittiv-btn:focus {
+    box-shadow:
+      0 0 0 2px var(--emittiv-black),
+      0 0 0 4px var(--emittiv-splash);
+  }
+
+  .emittiv-btn:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+  }
+
+  /* Button Sizes - Fixed px for 150% OS scaling */
+  .emittiv-btn--sm {
+    height: 28px;
+    padding: 6px 12px;
+    font-size: 12px;
+  }
+
+  .emittiv-btn--md {
+    height: 32px;
+    padding: 8px 16px;
+    font-size: 13px;
+  }
+
+  .emittiv-btn--lg {
+    height: 40px;
+    padding: 10px 20px;
+    font-size: 14px;
+  }
+
+  /* Button Variants */
+  .emittiv-btn--primary {
+    background-color: var(--emittiv-splash);
+    border: none;
+    color: var(--emittiv-black);
+  }
+
+  .emittiv-btn--primary:hover:not(:disabled) {
+    background-color: var(--color-splash-hover);
+  }
+
+  .emittiv-btn--primary:active:not(:disabled) {
+    background-color: var(--color-splash-active);
+  }
+
+  .emittiv-btn--secondary {
+    background-color: transparent;
+    border: 1px solid var(--emittiv-dark);
+    color: var(--emittiv-light);
+  }
+
+  .emittiv-btn--secondary:hover:not(:disabled) {
+    border-color: var(--emittiv-light);
+    color: var(--emittiv-white);
+  }
+
+  .emittiv-btn--ghost {
+    background-color: transparent;
+    border: none;
+    color: var(--emittiv-light);
+  }
+
+  .emittiv-btn--ghost:hover:not(:disabled) {
+    background-color: var(--emittiv-dark);
+    color: var(--emittiv-white);
+  }
+
+  .emittiv-btn--danger {
+    background-color: var(--color-danger);
+    border: 1px solid color-mix(in srgb, var(--color-danger) 80%, black);
+    color: white;
+  }
+
+  .emittiv-btn--danger:hover:not(:disabled) {
+    background-color: color-mix(in srgb, var(--color-danger) 80%, black);
+  }
+
+  /* Modal Styles - Consistent modal appearance */
+  .emittiv-modal {
+    background-color: var(--emittiv-darker);
+    border: 1px solid var(--emittiv-dark);
+    border-radius: 8px;
+    padding: 16px !important;
+    max-height: 90vh;
+    overflow-y: auto;
+  }
+
+  .emittiv-modal--sm {
+    max-width: 400px;
+  }
+
+  .emittiv-modal--md {
+    max-width: 450px;
+  }
+
+  .emittiv-modal--lg {
+    max-width: 500px;
+  }
+
+  .emittiv-modal--xl {
+    max-width: 600px;
+  }
+
+  .emittiv-modal__header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 20px !important;
+  }
+
+  .emittiv-modal__title {
+    font-size: 16px !important;
+    font-weight: 600;
+    color: var(--emittiv-white);
+  }
+
+  .emittiv-modal__close {
+    padding: 4px;
+    border-radius: 6px;
+    color: var(--emittiv-light);
+    background: transparent;
+    border: none;
+    cursor: pointer;
+    transition: all 0.15s ease-in-out;
+  }
+
+  .emittiv-modal__close:hover {
+    color: var(--emittiv-white);
+    background-color: var(--emittiv-dark);
+  }
+
+  /* Alert/Message Boxes */
+  .emittiv-alert {
+    font-size: 13px;
+    border-radius: 4px;
+    padding: 12px;
+    border: 1px solid;
+  }
+
+  .emittiv-alert--sm {
+    font-size: 12px;
+    padding: 6px 8px;
+  }
+
+  .emittiv-alert--error {
+    color: #f87171;
+    background-color: rgba(127, 29, 29, 0.2);
+    border-color: rgba(239, 68, 68, 0.3);
+  }
+
+  .emittiv-alert--success {
+    color: #4ade80;
+    background-color: rgba(20, 83, 45, 0.2);
+    border-color: rgba(34, 197, 94, 0.3);
+  }
+
+  .emittiv-alert--warning {
+    color: #facc15;
+    background-color: rgba(113, 63, 18, 0.2);
+    border-color: rgba(234, 179, 8, 0.3);
+  }
+
+  .emittiv-alert--info {
+    color: #60a5fa;
+    background-color: rgba(30, 58, 138, 0.2);
+    border-color: rgba(59, 130, 246, 0.3);
+  }
+
+  /* Loading Spinner - Fixed px for desktop app (150% OS scaling) */
+  .emittiv-spinner {
+    width: 16px;
+    height: 16px;
+    border: 2px solid currentColor;
+    border-top-color: transparent;
+    border-radius: 50%;
+    animation: spin 0.6s linear infinite;
+  }
+
+  .emittiv-spinner-sm {
+    width: 14px;
+    height: 14px;
+    border: 2px solid var(--emittiv-black);
+    border-top-color: transparent;
+    border-radius: 50%;
+    margin-right: 8px;
+    animation: spin 0.6s linear infinite;
+  }
+
+  .emittiv-spinner--lg {
+    width: 20px;
+    height: 20px;
+  }
+
+  .emittiv-spinner--page {
+    width: 32px;
+    height: 32px;
+    border-color: var(--emittiv-splash);
+    border-top-color: transparent;
+    margin-bottom: 16px;
+  }
+
+  @keyframes spin {
+    to {
+      transform: rotate(360deg);
+    }
+  }
+
+  /* Empty State - placeholder panel for no-data views */
+  .emittiv-empty-state__icon {
+    width: 48px;
+    height: 48px;
+    margin: 0 auto 12px;
+    color: var(--emittiv-dark);
+  }
+
+  .emittiv-empty-state {
+    background-color: var(--overlay-backdrop);
+    border-radius: 12px;
+    padding: 32px;
+    text-align: center;
+    border: 1px solid rgba(102, 102, 102, 0.5);
+  }
+
+  /* Card Title - clickable list card heading */
+  .emittiv-card-title {
+    font-size: 16px;
+    font-weight: 500;
+    color: var(--emittiv-white);
+    transition: color 300ms cubic-bezier(0.4, 0, 0.2, 1);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .group:hover .emittiv-card-title {
+    color: var(--emittiv-splash);
+  }
+
+  /* Card Footer - metadata row at bottom of list cards */
+  .emittiv-card-meta {
+    display: flex;
+    align-items: flex-start;
+    gap: 16px;
+    font-size: 12px;
+    color: var(--emittiv-light);
+  }
+
+  .emittiv-card-meta__item {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+
+  .emittiv-card-meta__label {
+    font-size: 10px;
+    color: var(--emittiv-dark);
+    text-transform: uppercase;
+    letter-spacing: 0.5px;
+  }
+
+  /* List card body layout */
+  .emittiv-list-card__body {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 12px;
+  }
+
+  .emittiv-list-card__content {
+    flex: 1;
+    min-width: 0;
+  }
+
+  .emittiv-list-card__title-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .emittiv-list-card__actions {
+    flex-shrink: 0;
+  }
+
+  /* ============================================
+     INLINE INPUT UTILITIES - Fixed px for desktop app scaling
+     ============================================ */
+
+  /* Base inline input - transparent with hover/focus states */
+  .emittiv-inline-input {
+    padding: 2px 6px;
+    background-color: transparent;
+    border: 1px solid transparent;
+    border-radius: 4px;
+    color: var(--emittiv-white);
+    font-size: 13px; /* Increased from 12px for better readability */
+    transition: all 0.15s ease-in-out;
+  }
+
+  /* Number input spinner buttons - Fixed for desktop app (dark theme) */
+  .emittiv-inline-input::-webkit-inner-spin-button,
+  .emittiv-inline-input::-webkit-outer-spin-button,
+  .emittiv-table-input::-webkit-inner-spin-button,
+  .emittiv-table-input::-webkit-outer-spin-button {
+    opacity: 1;
+    height: 24px;
+    margin-left: 8px;
+    filter: invert(0.7);
+  }
+
+  /* Drag handle icon for reorderable rows */
+  .emittiv-drag-handle {
+    width: 8px;
+    height: 10px;
+    color: var(--emittiv-dark);
+    cursor: move;
+    flex-shrink: 0;
+  }
+
+  .emittiv-drag-handle:hover {
+    color: var(--emittiv-light);
+  }
+
+  /* Sortable row layout */
+  .emittiv-sortable-header {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    padding: 6px 8px;
+    border-bottom: 1px solid var(--emittiv-dark);
+    background: var(--overlay-light);
+    font-size: 12px;
+    font-weight: 500;
+    color: var(--emittiv-light);
+  }
+
+  .emittiv-sortable-row {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    padding: 10px 8px;
+    border-bottom: 1px solid rgba(102, 102, 102, 0.3);
+    cursor: grab;
+    user-select: none;
+    transition: background-color 0.15s ease;
+  }
+
+  .emittiv-sortable-row:hover {
+    background-color: var(--overlay-subtle);
+  }
+
+  .emittiv-sortable-col--handle {
+    width: 20px;
+    flex-shrink: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  .emittiv-sortable-col--grow {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  /* Align footer totals with input text padding in data rows */
+  .emittiv-sortable-footer .emittiv-sortable-col--number,
+  .emittiv-sortable-footer .emittiv-sortable-col--accent {
+    padding-left: 8px;
+  }
+
+  .emittiv-sortable-col--code {
+    width: 52px;
+    flex-shrink: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  .emittiv-sortable-col--pct {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 2px;
+    width: 120px;
+    flex-shrink: 0;
+    margin-left: auto;
+  }
+
+  .emittiv-sortable-col--status {
+    width: 88px;
+    flex-shrink: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  .emittiv-status-btn {
+    padding: 2px 8px;
+    border-radius: 3px;
+    font-size: 11px;
+    font-weight: 500;
+    background: none;
+    border: none;
+    cursor: pointer;
+    transition: opacity 200ms;
+    white-space: nowrap;
+  }
+
+  .emittiv-status-btn:hover {
+    opacity: 0.8;
+  }
+
+  /* Text button - small utility actions in panel headers */
+  .emittiv-text-btn {
+    font-size: 10px;
+    color: var(--emittiv-light);
+    background: none;
+    border: none;
+    cursor: pointer;
+    transition: color 200ms ease;
+    white-space: nowrap;
+  }
+
+  .emittiv-text-btn:hover {
+    color: var(--emittiv-white);
+  }
+
+  /* Primary variant - splash colored for prominent actions (Load Defaults, Generate) */
+  .emittiv-text-btn--primary {
+    color: var(--emittiv-splash);
+  }
+
+  .emittiv-text-btn--primary:hover {
+    color: #fb923c;
+  }
+
+  .emittiv-sortable-col--action {
+    width: 28px;
+    flex-shrink: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  /* Static (non-draggable) row variant - same layout, default cursor */
+  .emittiv-sortable-row--static {
+    cursor: default;
+    user-select: auto;
+  }
+
+  /* Compact row variant - matches table row density (Design Phase Breakdown) */
+  .emittiv-sortable-row--compact {
+    padding: 6px 8px;
+    font-size: 12px;
+  }
+
+  /* Compact header variant */
+  .emittiv-sortable-header--compact {
+    font-size: 12px;
+  }
+
+  /* Compact footer variant */
+  .emittiv-sortable-footer--compact {
+    font-size: 12px;
+  }
+
+  /* Group header row variant - subtle background for section labels */
+  .emittiv-sortable-row--group {
+    background: var(--overlay-subtle);
+    padding: 6px 8px;
+  }
+
+  /* Select/dropdown column - fixed width for stage selects */
+  .emittiv-sortable-col--select {
+    width: 160px;
+    flex-shrink: 0;
+    min-width: 0;
+  }
+
+  /* Numeric input column - fixed width for cost/markup fields */
+  .emittiv-sortable-col--number {
+    display: flex;
+    align-items: center;
+    gap: 2px;
+    width: 120px;
+    flex-shrink: 0;
+  }
+
+  /* Accent display column - fixed width for computed values (e.g. client cost) */
+  .emittiv-sortable-col--accent {
+    width: 88px;
+    flex-shrink: 0;
+    text-align: right;
+    color: var(--emittiv-splash);
+    font-weight: 500;
+    font-size: 13px;
+  }
+
+  /* Footer/totals row - matches header styling */
+  .emittiv-sortable-footer {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    padding: 6px 8px;
+    border-top: 1px solid var(--emittiv-dark);
+    background: var(--overlay-light);
+    font-size: 13px;
+    font-weight: 500;
+    color: var(--emittiv-white);
+  }
+
+  /* Grand total footer variant - heavier emphasis */
+  .emittiv-sortable-footer--total {
+    border-top: 2px solid var(--emittiv-dark);
+    font-weight: 700;
+  }
+
+  /* Subtitle text within header columns (e.g., discipline percentages) */
+  .emittiv-sortable-col--subtitle {
+    display: block;
+    font-size: 10px;
+    font-weight: 400;
+    color: var(--emittiv-dark);
+    line-height: 14px;
+  }
+
+  /* Matrix validation warning bar */
+  .emittiv-matrix-warning {
+    padding: 6px 12px;
+    background-color: color-mix(in srgb, var(--color-warning) 10%, transparent);
+    border-top: 1px solid color-mix(in srgb, var(--color-warning) 30%, transparent);
+    font-size: 10px;
+    color: var(--color-warning);
+  }
+
+  /* Schedule difference indicator */
+  .emittiv-schedule-diff {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 6px 12px;
+    background-color: rgba(102, 102, 102, 0.1);
+    border-top: 1px solid var(--emittiv-dark);
+    font-size: 11px;
+  }
+
+  /* Override reset button (inside input, left-aligned) */
+  .emittiv-override-reset {
+    position: absolute;
+    left: 2px;
+    top: 50%;
+    transform: translateY(-50%);
+    padding: 2px;
+    color: var(--color-warning);
+    cursor: pointer;
+    background: none;
+    border: none;
+    display: flex;
+    align-items: center;
+    transition: color 0.15s ease;
+    z-index: 1;
+  }
+
+  .emittiv-override-reset:hover {
+    color: color-mix(in srgb, var(--color-warning) 80%, white);
+  }
+
+  .emittiv-override-reset svg {
+    width: 10px;
+    height: 10px;
+  }
+
+  /* Override text color for cells with manual overrides */
+  .emittiv-text--override {
+    color: var(--color-warning);
+  }
+
+  /* Input with override has left padding for reset button */
+  .emittiv-table-input--has-override {
+    padding-left: 16px;
+  }
+
+  /* Cell with input + optional action button */
+  .emittiv-sortable-cell-group {
+    position: relative;
+    display: flex;
+    align-items: center;
+    width: 100%;
+  }
+
+  /* Input inside cell-group fills the width so reset button overlaps it */
+  .emittiv-sortable-cell-group .emittiv-table-input {
+    width: 100%;
+  }
+
+  /* Ensure accent column behaves like number column when containing inputs */
+  .emittiv-sortable-col--accent:has(.emittiv-sortable-cell-group) {
+    display: flex;
+    align-items: center;
+  }
+
+  /* Drag-over highlight for reorderable rows */
+  .emittiv-drag-over {
+    background-color: var(--splash-tint);
+    border-left: 2px solid var(--emittiv-splash);
+  }
+
+  /* Currently dragging row */
+  .emittiv-sortable-dragging {
+    opacity: 0.5;
+    background-color: rgba(255, 153, 0, 0.05);
+  }
+
+  /* Validation check/tick icon */
+  .emittiv-icon-check {
+    width: 10px;
+    height: 10px;
+    flex-shrink: 0;
+  }
+
+  .emittiv-inline-input:hover:not(:disabled):not(:read-only) {
+    border-color: var(--emittiv-dark);
+  }
+
+  .emittiv-inline-input:focus {
+    outline: none;
+    border-color: var(--emittiv-splash);
+    background-color: var(--emittiv-black);
+  }
+
+  .emittiv-inline-input:disabled,
+  .emittiv-inline-input:read-only {
+    opacity: 0.5;
+    cursor: not-allowed;
+  }
+
+  /* Table input - similar to inline but optimized for tables */
+  .emittiv-table-input {
+    width: 100%;
+    height: 32px;
+    padding: 6px 8px;
+    background-color: var(--overlay-subtle);
+    border: 1px solid transparent;
+    border-radius: 4px;
+    color: var(--emittiv-white);
+    font-size: 13px;
+    text-align: right;
+    transition: all 0.15s ease-in-out;
+  }
+
+  .emittiv-table-input:hover:not(:disabled):not(:read-only) {
+    border-color: var(--emittiv-dark);
+  }
+
+  .emittiv-table-input:focus {
+    outline: none;
+    border-color: var(--emittiv-splash);
+    background-color: var(--emittiv-black);
+  }
+
+  /* Sizing variants - Fixed px widths */
+  .emittiv-inline-input--sm,
+  .emittiv-table-input--sm {
+    width: 40px;
+  }
+
+  .emittiv-inline-input--md,
+  .emittiv-table-input--md {
+    width: 80px;
+  }
+
+  .emittiv-inline-input--lg,
+  .emittiv-table-input--lg {
+    width: 96px;
+  }
+
+  /* Alignment variants */
+  .emittiv-inline-input--left,
+  .emittiv-table-input--left {
+    text-align: left;
+  }
+
+  .emittiv-inline-input--right,
+  .emittiv-table-input--right {
+    text-align: right;
+  }
+
+  .emittiv-inline-input--center,
+  .emittiv-table-input--center {
+    text-align: center;
+  }
+
+  /* Accent color variant */
+  .emittiv-inline-input--accent,
+  .emittiv-table-input--accent {
+    color: var(--emittiv-splash);
+    font-weight: 500;
+  }
+
+  /* ============================================
+     SEMANTIC CLASSES — Added Phase 1
+     Replaces repeated utility class patterns
+     ============================================ */
+
+  /* Icon Button — small clickable icon (trash, edit, close, arrows)
+     Replaces: p-1 rounded text-emittiv-light hover:text-emittiv-splash hover:bg-emittiv-dark transition-all */
+  .emittiv-icon-btn {
+    padding: 4px;
+    border-radius: 4px;
+    color: var(--emittiv-light);
+    background: transparent;
+    border: none;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    transition: all 0.15s ease-in-out;
+  }
+
+  .emittiv-icon-btn:hover {
+    color: var(--emittiv-splash);
+    background-color: var(--emittiv-dark);
+  }
+
+  .emittiv-icon-btn:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+  }
+
+  .emittiv-icon-btn--danger:hover {
+    color: var(--color-error);
+  }
+
+  .emittiv-icon-btn svg {
+    width: 16px;
+    height: 16px;
+  }
+
+  .emittiv-icon-btn--sm svg {
+    width: 12px;
+    height: 12px;
+  }
+
+  .emittiv-icon-btn--lg svg {
+    width: 20px;
+    height: 20px;
+  }
+
+  /* Section Title — uppercase heading for detail sections
+     Replaces: text-sm font-medium text-emittiv-light uppercase tracking-wider mb-2 */
+  .emittiv-section-title {
+    font-size: 14px;
+    font-weight: 500;
+    color: var(--emittiv-light);
+    text-transform: uppercase;
+    letter-spacing: 0.5px;
+    margin-bottom: 8px;
+  }
+
+  /* Modal/Panel Backdrop — dark overlay behind modals
+     Replaces: fixed inset-0 bg-black bg-opacity-50 [backdrop-blur-sm] z-40 */
+  .emittiv-backdrop {
+    position: fixed;
+    inset: 0;
+    background-color: var(--overlay-backdrop);
+    z-index: 40;
+  }
+
+  .emittiv-backdrop--blur {
+    backdrop-filter: blur(4px);
+  }
+
+  .emittiv-backdrop--dark {
+    background-color: var(--overlay-dark);
+  }
+
+  /* Keyboard Shortcut Key — styled <kbd> element
+     Replaces: inline styles in GlobalSearchModal */
+  .emittiv-kbd {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 20px;
+    height: 20px;
+    padding: 0 6px;
+    background: var(--emittiv-dark);
+    border: 1px solid var(--emittiv-light);
+    border-radius: 4px;
+    font-size: 11px;
+    font-family: inherit;
+    color: var(--emittiv-lighter);
+  }
+
+  /* Badge — small colored label for status indicators
+     Replaces: px-2 py-1 rounded-lg text-xs font-medium + color variants */
+  .emittiv-badge {
+    display: inline-block;
+    padding: 4px 8px;
+    border-radius: 8px;
+    font-size: 12px;
+    font-weight: 500;
+    line-height: 1;
+  }
+
+  .emittiv-badge--blue {
+    background-color: rgba(59, 130, 246, 0.1);
+    color: #60a5fa;
+  }
+
+  .emittiv-badge--green {
+    background-color: rgba(34, 197, 94, 0.1);
+    color: #4ade80;
+  }
+
+  .emittiv-badge--purple {
+    background-color: rgba(192, 132, 252, 0.1);
+    color: #c084fc;
+  }
+
+  .emittiv-badge--red {
+    background-color: rgba(239, 68, 68, 0.1);
+    color: #f87171;
+  }
+
+  .emittiv-badge--gray {
+    background-color: rgba(107, 114, 128, 0.1);
+    color: #9ca3af;
+  }
+
+  .emittiv-badge--yellow {
+    background-color: rgba(234, 179, 8, 0.1);
+    color: #facc15;
+  }
+
+  .emittiv-badge--orange {
+    background-color: rgba(249, 115, 22, 0.1);
+    color: #fb923c;
+  }
+
+  .emittiv-badge--splash {
+    background-color: var(--splash-tint);
+    color: var(--emittiv-splash);
+  }
+
+  .emittiv-badge--clickable {
+    cursor: pointer;
+    border: none;
+    background: inherit;
+    padding: inherit;
+    font: inherit;
+    color: inherit;
+    line-height: inherit;
+    transition: opacity 300ms cubic-bezier(0.4, 0, 0.2, 1);
+  }
+  .emittiv-badge--clickable:hover {
+    opacity: 0.8;
+  }
+
+  /* -------------------------------------------------------------------------
+   * Status colour classes — used by STATUS_COLORS map in constants.ts
+   * Each provides text + background tint referencing design tokens.
+   * ------------------------------------------------------------------------- */
+  .status-color--lead {
+    color: var(--color-status-lead);
+    background-color: color-mix(in srgb, var(--color-status-lead) 10%, transparent);
+  }
+  .status-color--draft {
+    color: var(--color-status-draft);
+    background-color: color-mix(in srgb, var(--color-status-draft) 10%, transparent);
+  }
+  .status-color--rfp {
+    color: var(--color-status-rfp);
+    background-color: color-mix(in srgb, var(--color-status-rfp) 10%, transparent);
+  }
+  .status-color--submitted {
+    color: var(--color-status-negotiation);
+    background-color: color-mix(in srgb, var(--color-status-negotiation) 10%, transparent);
+  }
+  .status-color--sent {
+    color: var(--color-status-sent);
+    background-color: color-mix(in srgb, var(--color-status-sent) 10%, transparent);
+  }
+  .status-color--negotiation {
+    color: var(--color-status-negotiation);
+    background-color: color-mix(in srgb, var(--color-status-negotiation) 10%, transparent);
+  }
+  .status-color--awarded {
+    color: var(--color-status-awarded);
+    background-color: color-mix(in srgb, var(--color-status-awarded) 10%, transparent);
+  }
+  .status-color--accepted {
+    color: var(--color-status-accepted);
+    background-color: color-mix(in srgb, var(--color-status-accepted) 10%, transparent);
+  }
+  .status-color--design {
+    color: var(--color-info);
+    background-color: color-mix(in srgb, var(--color-info) 10%, transparent);
+  }
+  .status-color--construction {
+    color: var(--color-stat-companies);
+    background-color: color-mix(in srgb, var(--color-stat-companies) 10%, transparent);
+  }
+  .status-color--completed {
+    color: var(--color-success);
+    background-color: color-mix(in srgb, var(--color-success) 10%, transparent);
+  }
+  .status-color--lost {
+    color: var(--color-status-lost);
+    background-color: color-mix(in srgb, var(--color-status-lost) 10%, transparent);
+  }
+  .status-color--rejected {
+    color: var(--color-status-rejected);
+    background-color: color-mix(in srgb, var(--color-status-rejected) 10%, transparent);
+  }
+  .status-color--no-response {
+    color: var(--color-status-no-response);
+    background-color: color-mix(in srgb, var(--color-status-no-response) 10%, transparent);
+  }
+  .status-color--cancelled {
+    color: var(--color-status-no-response);
+    background-color: color-mix(in srgb, var(--color-status-no-response) 10%, transparent);
+  }
+  .status-color--on-hold {
+    color: var(--color-status-rfp);
+    background-color: color-mix(in srgb, var(--color-status-rfp) 10%, transparent);
+  }
+  .status-color--superseded {
+    color: var(--color-info);
+    background-color: color-mix(in srgb, var(--color-info) 10%, transparent);
+  }
+
+  /* Validation total — used by DisciplinesPanel.svelte */
+  .total-valid {
+    color: var(--color-success);
+  }
+  .total-invalid {
+    color: var(--color-error);
+  }
+
+  /* Confirm Button — small action buttons for status changes and alerts
+     Replaces: inline height/padding/font-size + bg color utilities */
+  .emittiv-confirm-btn {
+    height: 24px;
+    padding: 4px 8px;
+    font-size: 11px;
+    font-weight: 500;
+    border-radius: 4px;
+    border: none;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    transition: all 0.15s ease-in-out;
+  }
+
+  .emittiv-confirm-btn:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+  }
+
+  .emittiv-confirm-btn--primary {
+    background-color: var(--emittiv-splash);
+    color: var(--emittiv-black);
+  }
+
+  .emittiv-confirm-btn--primary:hover:not(:disabled) {
+    background-color: #ea580c;
+  }
+
+  .emittiv-confirm-btn--blue {
+    background-color: #2563eb;
+    color: #fff;
+  }
+
+  .emittiv-confirm-btn--blue:hover:not(:disabled) {
+    background-color: #1d4ed8;
+  }
+
+  .emittiv-confirm-btn--outline {
+    background: transparent;
+    border: 1px solid;
+  }
+
+  .emittiv-confirm-btn--outline-orange {
+    border-color: rgba(249, 115, 22, 0.3);
+    color: #fdba74;
+  }
+
+  .emittiv-confirm-btn--outline-orange:hover {
+    color: #fed7aa;
+  }
+
+  .emittiv-confirm-btn--outline-blue {
+    border-color: rgba(59, 130, 246, 0.3);
+    color: #93c5fd;
+  }
+
+  .emittiv-confirm-btn--outline-blue:hover {
+    color: #bfdbfe;
+  }
+
+  /* Link — clickable text with splash color
+     Replaces: text-emittiv-splash hover:text-orange-400 underline hover:no-underline transition-all */
+  .emittiv-link {
+    color: var(--emittiv-splash);
+    text-decoration: underline;
+    cursor: pointer;
+    transition: all 0.15s ease-in-out;
+  }
+
+  .emittiv-link:hover {
+    color: #fb923c;
+    text-decoration: none;
+  }
+
+  /* Divider — horizontal separator between sections
+     Replaces: border-t border-emittiv-dark + padding/margin */
+  .emittiv-divider {
+    border: none;
+    border-top: 1px solid var(--emittiv-dark);
+    margin: 12px 0;
+  }
+
+  .emittiv-divider--tight {
+    margin: 8px 0;
+  }
+
+  .emittiv-divider--loose {
+    margin: 16px 0;
+  }
+
+  /* Dropdown Item — option in a dropdown/typeahead list
+     Replaces: w-full text-left text-emittiv-white hover:bg-emittiv-dark text-xs + inline styles */
+  .emittiv-dropdown-item {
+    width: 100%;
+    padding: 6px 12px;
+    font-size: 12px;
+    color: var(--emittiv-white);
+    background: transparent;
+    border: none;
+    text-align: left;
+    cursor: pointer;
+    transition: background-color 0.15s ease-in-out;
+  }
+
+  .emittiv-dropdown-item:hover {
+    background-color: var(--emittiv-dark);
+  }
+
+  .emittiv-dropdown-item--active {
+    background-color: var(--emittiv-dark);
+    color: var(--emittiv-splash);
+  }
+
+  /* Input Group — input with attached prefix/suffix button
+     Replaces: flex + rounded-l/rounded-r + border-l-0 pattern in NewProjectModal */
+  .emittiv-input-group {
+    display: flex;
+    position: relative;
+  }
+
+  .emittiv-input-group__input {
+    flex: 1;
+    min-width: 0;
+    border-top-right-radius: 0;
+    border-bottom-right-radius: 0;
+  }
+
+  .emittiv-input-group__btn {
+    height: 32px;
+    padding: 0 8px;
+    font-size: 12px;
+    background-color: var(--emittiv-dark);
+    border: 1px solid var(--emittiv-dark);
+    border-left: none;
+    border-top-right-radius: 4px;
+    border-bottom-right-radius: 4px;
+    color: var(--emittiv-light);
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    transition: all 0.15s ease-in-out;
+  }
+
+  .emittiv-input-group__btn:hover:not(:disabled) {
+    background-color: var(--emittiv-light);
+    color: var(--emittiv-darker);
+  }
+
+  .emittiv-input-group__btn:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+  }
+
+  /* Chip / Pill - Small status indicators and filter buttons */
+  .emittiv-chip {
+    padding: 2px 8px;
+    font-size: 12px;
+    color: var(--emittiv-light);
+    border: 1px solid var(--emittiv-dark);
+    border-radius: 4px;
+    background-color: var(--emittiv-darker);
+    white-space: nowrap;
+  }
+
+  .emittiv-chip--btn {
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1);
+  }
+
+  .emittiv-chip--btn:hover {
+    color: var(--emittiv-white);
+    border-color: var(--emittiv-light);
+  }
+
+  /* Confirm Button - Additional variants */
+  .emittiv-confirm-btn--secondary {
+    background-color: var(--emittiv-dark);
+    color: var(--emittiv-lighter);
+  }
+
+  .emittiv-confirm-btn--secondary:hover {
+    background-color: rgba(102, 102, 102, 0.8);
+    color: var(--emittiv-white);
+  }
+
+  .emittiv-confirm-btn--yellow {
+    background-color: #ca8a04;
+    color: var(--emittiv-white);
+  }
+
+  .emittiv-confirm-btn--yellow:hover {
+    background-color: #a16207;
+  }
+
+  .emittiv-confirm-btn--outline-yellow {
+    border-color: rgba(234, 179, 8, 0.3);
+    color: #fde047;
+  }
+
+  .emittiv-confirm-btn--outline-yellow:hover {
+    color: #fef08a;
+  }
+
+  /* Detail Panel - Full-height sliding panel */
+  .emittiv-detail-panel {
+    position: fixed;
+    top: 0;
+    right: 0;
+    height: 100%;
+    background-color: var(--emittiv-black);
+    z-index: 50;
+    overflow: hidden;
+    box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.25);
+    display: flex;
+    flex-direction: column;
+  }
+
+  /* Typeahead Dropdown - Absolute positioned option list */
+  .emittiv-typeahead-dropdown {
+    position: absolute;
+    top: 100%;
+    left: 0;
+    right: 0;
+    margin-top: 1px;
+    background-color: var(--emittiv-darker);
+    border: 1px solid var(--emittiv-dark);
+    border-radius: 0 0 4px 4px;
+    overflow-y: auto;
+    z-index: 50;
+  }
+
+  /* Typeahead Clear Button */
+  .emittiv-typeahead-clear {
+    position: absolute;
+    right: 4px;
+    top: 50%;
+    transform: translateY(-50%);
+    color: var(--emittiv-light);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 16px;
+    height: 16px;
+    background: none;
+    border: none;
+    cursor: pointer;
+    padding: 0;
+  }
+
+  .emittiv-typeahead-clear:hover {
+    color: var(--emittiv-white);
+  }
+
+  /* Checkbox Option - Selectable list item with checkbox */
+  .emittiv-checkbox-option {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 2px 4px;
+    background-color: var(--overlay-medium);
+    border-radius: 4px;
+    font-size: 12px;
+    cursor: pointer;
+  }
+
+  .emittiv-checkbox-option:hover {
+    background-color: rgba(0, 0, 0, 0.4);
+  }
+
+  /* Button - Dark variant for action buttons */
+  .emittiv-btn--dark {
+    background-color: var(--emittiv-dark);
+    border: 1px solid var(--emittiv-dark);
+    color: var(--emittiv-light);
+  }
+
+  .emittiv-btn--dark:hover:not(:disabled) {
+    color: var(--emittiv-white);
+    border-color: var(--emittiv-splash);
+  }
+}
+/* ============================================
+   SCROLLBAR STYLES - Outside @layer for highest specificity
+   ============================================ */
+
+/* Custom Scrollbars - Must be outside @layer to override defaults */
+*::-webkit-scrollbar {
+  width: 8px !important;
+  height: 8px !important;
+}
+
+*::-webkit-scrollbar-track {
+  background: var(--emittiv-darker) !important;
+}
+
+*::-webkit-scrollbar-thumb {
+  background: var(--emittiv-light) !important;
+  border-radius: 4px !important;
+}
+
+*::-webkit-scrollbar-thumb:hover {
+  background: var(--emittiv-lighter) !important;
+}
+
+*::-webkit-scrollbar-corner {
+  background: var(--emittiv-darker) !important;
+}
+
+/* Firefox scrollbars */
+html {
+  scrollbar-width: thin;
+  scrollbar-color: var(--emittiv-light) var(--emittiv-darker);
+}
+
+/* Main content - no scroll here, let inner content handle scrolling */
+.main-content-scroll {
+  overflow: hidden !important;
+}
+
+/* ================================================================
+   UTILITY CLASSES — Pure CSS replacements for Tailwind utilities
+   All values in fixed px (OS handles DPI scaling for desktop app)
+   ================================================================ */
+@layer utilities {
+  /* --- Display & Layout --- */
+  .flex {
+    display: flex;
+  }
+  .inline-flex {
+    display: inline-flex;
+  }
+  .grid {
+    display: grid;
+  }
+  .block {
+    display: block;
+  }
+  .inline-block {
+    display: inline-block;
+  }
+  .inline {
+    display: inline;
+  }
+  .hidden {
+    display: none;
+  }
+
+  .flex-col {
+    flex-direction: column;
+  }
+  .flex-wrap {
+    flex-wrap: wrap;
+  }
+  .flex-1 {
+    flex: 1 1 0%;
+  }
+  .flex-shrink-0 {
+    flex-shrink: 0;
+  }
+  .flex-grow {
+    flex-grow: 1;
+  }
+
+  .items-center {
+    align-items: center;
+  }
+  .items-start {
+    align-items: flex-start;
+  }
+  .items-stretch {
+    align-items: stretch;
+  }
+
+  .justify-center {
+    justify-content: center;
+  }
+  .justify-between {
+    justify-content: space-between;
+  }
+  .justify-end {
+    justify-content: flex-end;
+  }
+  .justify-around {
+    justify-content: space-around;
+  }
+
+  .grid-cols-2 {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .grid-cols-3 {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .grid-cols-4 {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+  .col-span-2 {
+    grid-column: span 2 / span 2;
+  }
+
+  /* --- Position --- */
+  .relative {
+    position: relative;
+  }
+  .absolute {
+    position: absolute;
+  }
+  .fixed {
+    position: fixed;
+  }
+
+  .inset-0 {
+    inset: 0;
+  }
+  .right-0 {
+    right: 0;
+  }
+  .bottom-0 {
+    bottom: 0;
+  }
+  .left-0 {
+    left: 0;
+  }
+  .top-6 {
+    top: 24px;
+  }
+  .top-1\/2 {
+    top: 50%;
+  }
+  .top-1\/4 {
+    top: 25%;
+  }
+  .top-3\/4 {
+    top: 75%;
+  }
+  .left-1\/4 {
+    left: 25%;
+  }
+  .left-1\/6 {
+    left: 16.667%;
+  }
+  .right-1 {
+    right: 4px;
+  }
+  .right-6 {
+    right: 24px;
+  }
+  .right-1\/4 {
+    right: 25%;
+  }
+
+  .z-10 {
+    z-index: 10;
+  }
+  .z-50 {
+    z-index: 50;
+  }
+  .z-90 {
+    z-index: 90;
+  }
+
+  /* --- Gap --- */
+  .gap-0 {
+    gap: 0;
+  }
+  .gap-0\.5 {
+    gap: 2px;
+  }
+  .gap-1 {
+    gap: 4px;
+  }
+  .gap-1\.5 {
+    gap: 6px;
+  }
+  .gap-2 {
+    gap: 8px;
+  }
+  .gap-3 {
+    gap: 12px;
+  }
+  .gap-4 {
+    gap: 16px;
+  }
+
+  /* --- Padding --- */
+  .p-0 {
+    padding: 0;
+  }
+  .p-0\.5 {
+    padding: 2px;
+  }
+  .p-1 {
+    padding: 4px;
+  }
+  .p-1\.5 {
+    padding: 6px;
+  }
+  .p-2 {
+    padding: 8px;
+  }
+  .p-3 {
+    padding: 12px;
+  }
+  .p-4 {
+    padding: 16px;
+  }
+  .p-6 {
+    padding: 24px;
+  }
+  .p-8 {
+    padding: 32px;
+  }
+
+  .px-2 {
+    padding-left: 8px;
+    padding-right: 8px;
+  }
+  .px-3 {
+    padding-left: 12px;
+    padding-right: 12px;
+  }
+  .px-4 {
+    padding-left: 16px;
+    padding-right: 16px;
+  }
+  .px-6 {
+    padding-left: 24px;
+    padding-right: 24px;
+  }
+  .px-8 {
+    padding-left: 32px;
+    padding-right: 32px;
+  }
+
+  .py-1 {
+    padding-top: 4px;
+    padding-bottom: 4px;
+  }
+  .py-1\.5 {
+    padding-top: 6px;
+    padding-bottom: 6px;
+  }
+  .py-2 {
+    padding-top: 8px;
+    padding-bottom: 8px;
+  }
+  .py-3 {
+    padding-top: 12px;
+    padding-bottom: 12px;
+  }
+  .py-4 {
+    padding-top: 16px;
+    padding-bottom: 16px;
+  }
+  .py-6 {
+    padding-top: 24px;
+    padding-bottom: 24px;
+  }
+  .py-8 {
+    padding-top: 32px;
+    padding-bottom: 32px;
+  }
+  .py-12 {
+    padding-top: 48px;
+    padding-bottom: 48px;
+  }
+
+  .pt-1 {
+    padding-top: 4px;
+  }
+  .pt-2 {
+    padding-top: 8px;
+  }
+  .pt-3 {
+    padding-top: 12px;
+  }
+  .pb-1 {
+    padding-bottom: 4px;
+  }
+  .pb-2 {
+    padding-bottom: 8px;
+  }
+  .pb-6 {
+    padding-bottom: 24px;
+  }
+  .pb-16 {
+    padding-bottom: 64px;
+  }
+  .pb-20 {
+    padding-bottom: 80px;
+  }
+  .pr-1 {
+    padding-right: 4px;
+  }
+  .pr-2 {
+    padding-right: 8px;
+  }
+  .pt-8 {
+    padding-top: 32px;
+  }
+
+  /* --- Margin --- */
+  .m-0 {
+    margin: 0;
+  }
+  .mx-auto {
+    margin-left: auto;
+    margin-right: auto;
+  }
+
+  .mt-0\.5 {
+    margin-top: 2px;
+  }
+  .mt-1 {
+    margin-top: 4px;
+  }
+  .mt-2 {
+    margin-top: 8px;
+  }
+  .mt-3 {
+    margin-top: 12px;
+  }
+  .mt-6 {
+    margin-top: 24px;
+  }
+
+  .mb-0\.5 {
+    margin-bottom: 2px;
+  }
+  .mb-1 {
+    margin-bottom: 4px;
+  }
+  .mb-2 {
+    margin-bottom: 8px;
+  }
+  .mb-3 {
+    margin-bottom: 12px;
+  }
+  .mb-4 {
+    margin-bottom: 16px;
+  }
+  .mb-6 {
+    margin-bottom: 24px;
+  }
+  .mb-8 {
+    margin-bottom: 32px;
+  }
+
+  .ml-1 {
+    margin-left: 4px;
+  }
+  .ml-2 {
+    margin-left: 8px;
+  }
+  .ml-4 {
+    margin-left: 16px;
+  }
+  .ml-auto {
+    margin-left: auto;
+  }
+  .mx-1 {
+    margin-left: 4px;
+    margin-right: 4px;
+  }
+  .mx-4 {
+    margin-left: 16px;
+    margin-right: 16px;
+  }
+
+  /* --- Space between children --- */
+  .space-y-0\.5 > * + * {
+    margin-top: 2px;
+  }
+  .space-y-1 > * + * {
+    margin-top: 4px;
+  }
+  .space-y-1\.5 > * + * {
+    margin-top: 6px;
+  }
+  .space-y-2 > * + * {
+    margin-top: 8px;
+  }
+  .space-y-3 > * + * {
+    margin-top: 12px;
+  }
+  .space-y-4 > * + * {
+    margin-top: 16px;
+  }
+  .space-y-6 > * + * {
+    margin-top: 24px;
+  }
+  .space-y-8 > * + * {
+    margin-top: 32px;
+  }
+  .space-x-1 > * + * {
+    margin-left: 4px;
+  }
+  .space-x-2 > * + * {
+    margin-left: 8px;
+  }
+  .space-x-3 > * + * {
+    margin-left: 12px;
+  }
+
+  /* --- Width --- */
+  .w-full {
+    width: 100%;
+  }
+  .w-auto {
+    width: auto;
+  }
+  .w-1 {
+    width: 4px;
+  }
+  .w-1\.5 {
+    width: 6px;
+  }
+  .w-2 {
+    width: 8px;
+  }
+  .w-2\.5 {
+    width: 10px;
+  }
+  .w-3 {
+    width: 12px;
+  }
+  .w-4 {
+    width: 16px;
+  }
+  .w-5 {
+    width: 20px;
+  }
+  .w-6 {
+    width: 24px;
+  }
+  .w-8 {
+    width: 32px;
+  }
+  .w-10 {
+    width: 40px;
+  }
+  .w-12 {
+    width: 48px;
+  }
+  .w-16 {
+    width: 64px;
+  }
+  .w-32 {
+    width: 128px;
+  }
+  .w-64 {
+    width: 256px;
+  }
+
+  .min-w-0 {
+    min-width: 0;
+  }
+  .max-w-md {
+    max-width: 448px;
+  }
+  .max-w-xs {
+    max-width: 320px;
+  }
+  .max-w-2xl {
+    max-width: 672px;
+  }
+
+  /* --- Height --- */
+  .h-full {
+    height: 100%;
+  }
+  .h-1 {
+    height: 4px;
+  }
+  .h-1\.5 {
+    height: 6px;
+  }
+  .h-2 {
+    height: 8px;
+  }
+  .h-3 {
+    height: 12px;
+  }
+  .h-4 {
+    height: 16px;
+  }
+  .h-5 {
+    height: 20px;
+  }
+  .h-6 {
+    height: 24px;
+  }
+  .h-10 {
+    height: 40px;
+  }
+  .h-12 {
+    height: 48px;
+  }
+  .h-16 {
+    height: 64px;
+  }
+  .h-20 {
+    height: 80px;
+  }
+
+  .h-0\.5 {
+    height: 2px;
+  }
+  .h-2\.5 {
+    height: 10px;
+  }
+  .h-screen {
+    height: 100vh;
+  }
+
+  .max-h-32 {
+    max-height: 128px;
+  }
+
+  /* Arbitrary height values used in the app */
+  .max-h-scroll {
+    max-height: calc(100vh - 280px);
+  }
+
+  /* --- Typography --- */
+  .text-xxs {
+    font-size: 10px;
+    line-height: 14px;
+  }
+  .text-xs {
+    font-size: 12px;
+    line-height: 16px;
+  }
+  .text-sm {
+    font-size: 14px;
+    line-height: 20px;
+  }
+  .text-base {
+    font-size: 16px;
+    line-height: 24px;
+  }
+  .text-lg {
+    font-size: 18px;
+    line-height: 28px;
+  }
+  .text-xl {
+    font-size: 20px;
+    line-height: 28px;
+  }
+  .text-2xl {
+    font-size: 24px;
+    line-height: 32px;
+  }
+
+  .font-medium {
+    font-weight: 500;
+  }
+  .font-semibold {
+    font-weight: 600;
+  }
+  .font-bold {
+    font-weight: 700;
+  }
+  .font-heading {
+    font-family: var(--font-heading);
+  }
+  .font-mono {
+    font-family: ui-monospace, 'Cascadia Code', 'Source Code Pro', Menlo, monospace;
+  }
+
+  .text-left {
+    text-align: left;
+  }
+  .text-center {
+    text-align: center;
+  }
+  .text-right {
+    text-align: right;
+  }
+
+  .uppercase {
+    text-transform: uppercase;
+  }
+  .capitalize {
+    text-transform: capitalize;
+  }
+  .truncate {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .whitespace-pre-line {
+    white-space: pre-line;
+  }
+  .tracking-wider {
+    letter-spacing: 0.5px;
+  }
+  .tracking-wide {
+    letter-spacing: 0.25px;
+  }
+
+  /* --- Text Colors --- */
+  .text-emittiv-white {
+    color: var(--emittiv-white);
+  }
+  .text-emittiv-lighter {
+    color: var(--emittiv-lighter);
+  }
+  .text-emittiv-light {
+    color: var(--emittiv-light);
+  }
+  .text-emittiv-dark {
+    color: var(--emittiv-dark);
+  }
+  .text-emittiv-black {
+    color: var(--emittiv-black);
+  }
+  .text-emittiv-splash {
+    color: var(--emittiv-splash);
+  }
+  .text-white {
+    color: #fff;
+  }
+
+  .text-red-300 {
+    color: #fca5a5;
+  }
+  .text-red-400 {
+    color: #f87171;
+  }
+  .text-red-500 {
+    color: var(--color-error);
+  }
+  .text-green-400 {
+    color: #4ade80;
+  }
+  .text-green-500 {
+    color: var(--color-success);
+  }
+  .text-yellow-400 {
+    color: #facc15;
+  }
+  .text-yellow-500 {
+    color: var(--color-warning);
+  }
+  .text-blue-400 {
+    color: var(--color-info);
+  }
+  .text-purple-400 {
+    color: var(--color-stat-contacts);
+  }
+  .text-orange-400 {
+    color: #fb923c;
+  }
+  .text-gray-400 {
+    color: #9ca3af;
+  }
+
+  /* --- Background Colors --- */
+  .bg-emittiv-black {
+    background-color: var(--emittiv-black);
+  }
+  .bg-emittiv-darker {
+    background-color: var(--emittiv-darker);
+  }
+  .bg-emittiv-dark {
+    background-color: var(--emittiv-dark);
+  }
+  .bg-emittiv-splash {
+    background-color: var(--emittiv-splash);
+  }
+  .bg-orange-500 {
+    background-color: #f97316;
+  }
+  .bg-gray-700 {
+    background-color: #374151;
+  }
+
+  /* Backgrounds with opacity */
+  .bg-emittiv-black\/50 {
+    background-color: var(--overlay-backdrop);
+  }
+  .bg-emittiv-black\/30 {
+    background-color: var(--overlay-medium);
+  }
+
+  /* bg-emittiv-accent: alias used in some components */
+  .bg-emittiv-accent {
+    background-color: var(--emittiv-splash);
+  }
+
+  /* --- Border --- */
+  .border {
+    border: 1px solid var(--emittiv-dark);
+  }
+  .border-b {
+    border-bottom: 1px solid var(--emittiv-dark);
+  }
+  .border-t {
+    border-top: 1px solid var(--emittiv-dark);
+  }
+  .border-l {
+    border-left: 1px solid var(--emittiv-dark);
+  }
+  .border-r {
+    border-right: 1px solid var(--emittiv-dark);
+  }
+
+  .border-emittiv-dark {
+    border-color: var(--emittiv-dark);
+  }
+  .border-emittiv-splash {
+    border-color: var(--emittiv-splash);
+  }
+  .border-emittiv-black {
+    border-color: var(--emittiv-black);
+  }
+
+  /* Borders with opacity */
+  .border-emittiv-dark\/50 {
+    border-color: rgba(102, 102, 102, 0.5);
+  }
+
+  .rounded {
+    border-radius: 4px;
+  }
+  .rounded-lg {
+    border-radius: 8px;
+  }
+  .rounded-xl {
+    border-radius: 12px;
+  }
+  .rounded-full {
+    border-radius: 9999px;
+  }
+  .rounded-b {
+    border-bottom-left-radius: 4px;
+    border-bottom-right-radius: 4px;
+  }
+  .rounded-b-lg {
+    border-bottom-left-radius: 8px;
+    border-bottom-right-radius: 8px;
+  }
+  .rounded-l {
+    border-top-left-radius: 4px;
+    border-bottom-left-radius: 4px;
+  }
+
+  /* --- Overflow --- */
+  .overflow-hidden {
+    overflow: hidden;
+  }
+  .overflow-auto {
+    overflow: auto;
+  }
+  .overflow-y-auto {
+    overflow-y: auto;
+  }
+
+  .object-contain {
+    object-fit: contain;
+  }
+
+  /* --- Opacity --- */
+  .opacity-0 {
+    opacity: 0;
+  }
+  .opacity-5 {
+    opacity: 0.05;
+  }
+  .opacity-30 {
+    opacity: 0.3;
+  }
+  .opacity-40 {
+    opacity: 0.4;
+  }
+  .opacity-50 {
+    opacity: 0.5;
+  }
+  .opacity-60 {
+    opacity: 0.6;
+  }
+  .opacity-80 {
+    opacity: 0.8;
+  }
+
+  /* --- Shadows --- */
+  .shadow {
+    box-shadow:
+      0 1px 3px 0 rgba(0, 0, 0, 0.1),
+      0 1px 2px -1px rgba(0, 0, 0, 0.1);
+  }
+  .shadow-2xl {
+    box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.25);
+  }
+
+  /* --- Cursor --- */
+  .cursor-pointer {
+    cursor: pointer;
+  }
+  .cursor-not-allowed {
+    cursor: not-allowed;
+  }
+
+  .pointer-events-none {
+    pointer-events: none;
+  }
+  .pointer-events-auto {
+    pointer-events: auto;
+  }
+  .resize-none {
+    resize: none;
+  }
+
+  /* --- Transitions --- */
+  .transition-all {
+    transition: all 150ms cubic-bezier(0.4, 0, 0.2, 1);
+  }
+  .transition-colors {
+    transition:
+      color,
+      background-color,
+      border-color,
+      text-decoration-color,
+      fill,
+      stroke 150ms cubic-bezier(0.4, 0, 0.2, 1);
+  }
+  .transition-transform {
+    transition: transform 150ms cubic-bezier(0.4, 0, 0.2, 1);
+  }
+  .duration-300 {
+    transition-duration: 300ms;
+  }
+  .duration-500 {
+    transition-duration: 500ms;
+  }
+  .duration-1000 {
+    transition-duration: 1000ms;
+  }
+  .ease-in-out {
+    transition-timing-function: cubic-bezier(0.4, 0, 0.2, 1);
+  }
+
+  /* --- Transform --- */
+  .transform {
+    transform: translateX(0);
+  }
+  .scale-105 {
+    transform: scale(1.05);
+  }
+  .brightness-110 {
+    filter: brightness(1.1);
+  }
+
+  /* --- Animations --- */
+  @keyframes util-spin {
+    to {
+      transform: rotate(360deg);
+    }
+  }
+  @keyframes util-pulse {
+    50% {
+      opacity: 0.5;
+    }
+  }
+  @keyframes util-ping {
+    75%,
+    100% {
+      transform: scale(2);
+      opacity: 0;
+    }
+  }
+
+  .animate-pulse {
+    animation: util-pulse 2s cubic-bezier(0.4, 0, 0.6, 1) infinite;
+  }
+  .animate-ping {
+    animation: util-ping 1s cubic-bezier(0, 0, 0.2, 1) infinite;
+  }
+
+  /* --- Backdrop --- */
+
+  /* --- Additional text colors --- */
+  .text-orange-500 {
+    color: #f97316;
+  }
+  .text-gray-300 {
+    color: #d1d5db;
+  }
+  .text-gray-500 {
+    color: #6b7280;
+  }
+  .text-emittiv-accent {
+    color: var(--emittiv-splash);
+  }
+
+  /* --- Additional background colors --- */
+  .bg-emittiv-splash\/10 {
+    background-color: var(--splash-tint);
+  }
+  .bg-blue-500\/10 {
+    background-color: rgba(59, 130, 246, 0.1);
+  }
+  .bg-orange-500\/10 {
+    background-color: rgba(249, 115, 22, 0.1);
+  }
+  .bg-yellow-500\/10 {
+    background-color: rgba(234, 179, 8, 0.1);
+  }
+
+  /* --- Additional border colors/styles --- */
+  .border-gray-600 {
+    border-color: #4b5563;
+  }
+  .border-red-500 {
+    border-color: var(--color-error);
+  }
+  .border-emittiv-dark\/30 {
+    border-color: rgba(102, 102, 102, 0.3);
+  }
+  .border-blue-500\/20 {
+    border-color: rgba(59, 130, 246, 0.2);
+  }
+  .border-orange-500\/20 {
+    border-color: rgba(249, 115, 22, 0.2);
+  }
+  .border-yellow-500\/20 {
+    border-color: rgba(234, 179, 8, 0.2);
+  }
+  .border-l-2 {
+    border-left-width: 2px;
+    border-left-style: solid;
+  }
+  .border-l-emittiv-splash {
+    border-left-color: var(--emittiv-splash);
+  }
+
+  /* --- Accent color --- */
+  .accent-emittiv-splash {
+    accent-color: var(--emittiv-splash);
+  }
+
+  /* --- Gradients --- */
+  .from-emittiv-darker {
+    --tw-gradient-from: var(--emittiv-darker);
+  }
+  .to-emittiv-black {
+    --tw-gradient-to: var(--emittiv-black);
+  }
+
+  /* --- Ease --- */
+  .ease-out {
+    transition-timing-function: cubic-bezier(0, 0, 0.2, 1);
+  }
+  .ease-in-out {
+    transition-timing-function: cubic-bezier(0.4, 0, 0.2, 1);
+  }
+
+  /* --- State variant utilities (hover, focus, active, disabled) --- */
+  .hover\:text-emittiv-white:hover {
+    color: var(--emittiv-white);
+  }
+
+  .hover\:bg-emittiv-dark:hover {
+    background-color: var(--emittiv-dark);
+  }
+  .hover\:bg-emittiv-darker:hover {
+    background-color: var(--emittiv-darker);
+  }
+  .hover\:bg-emittiv-darker\/50:hover {
+    background-color: rgba(51, 51, 51, 0.5);
+  }
+
+  .hover\:border-emittiv-splash:hover {
+    border-color: var(--emittiv-splash);
+  }
+
+  .hover\:scale-105:hover {
+    transform: scale(1.05);
+  }
+
+  .focus\:border-emittiv-splash:focus {
+    border-color: var(--emittiv-splash);
+  }
+
+  .disabled\:opacity-50:disabled {
+    opacity: 0.5;
+  }
+  .disabled\:cursor-not-allowed:disabled {
+    cursor: not-allowed;
+  }
+
+  .placeholder-emittiv-light::placeholder {
+    color: var(--emittiv-light);
+  }
+
+  .last\:border-b-0:last-child {
+    border-bottom: 0;
+  }
+
+  /* --- Search input — replaces 227-char Tailwind string used 12+ times --- */
+  .emittiv-search-input {
+    width: 100%;
+    padding: 10px 12px;
+    background-color: var(--emittiv-darker);
+    border: 1px solid var(--emittiv-dark);
+    border-radius: 8px;
+    color: var(--emittiv-white);
+    font-size: 14px;
+    transition: all 150ms cubic-bezier(0.4, 0, 0.2, 1);
+  }
+  .emittiv-search-input::placeholder {
+    color: var(--emittiv-light);
+  }
+  .emittiv-search-input:focus {
+    outline: none;
+    border-color: var(--emittiv-splash);
+    box-shadow: 0 0 0 1px var(--emittiv-splash);
+  }
+
+  /* --- Search button — icon button next to search input --- */
+  .emittiv-search-button {
+    padding: 10px;
+    background-color: var(--emittiv-darker);
+    border: 1px solid var(--emittiv-dark);
+    border-radius: 8px;
+    color: var(--emittiv-light);
+    transition: all 150ms cubic-bezier(0.4, 0, 0.2, 1);
+    cursor: pointer;
+  }
+  .emittiv-search-button:hover {
+    color: var(--emittiv-white);
+    border-color: var(--emittiv-splash);
+  }
+
+  /* --- Filter select — replaces repeated filter dropdown Tailwind string --- */
+  .emittiv-filter-select {
+    padding: 6px 28px 6px 10px;
+    background-color: var(--emittiv-darker);
+    border: 1px solid var(--emittiv-dark);
+    border-radius: 4px;
+    color: var(--emittiv-white);
+    font-size: 13px;
+    transition: all 150ms cubic-bezier(0.4, 0, 0.2, 1);
+    appearance: none;
+    cursor: pointer;
+    background-image: url("data:image/svg+xml,%3csvg xmlns='http://www.w3.org/2000/svg' fill='none' viewBox='0 0 20 20'%3e%3cpath stroke='%23999' stroke-linecap='round' stroke-linejoin='round' stroke-width='1.5' d='M6 8l4 4 4-4'/%3e%3c/svg%3e");
+    background-position: right 6px center;
+    background-repeat: no-repeat;
+    background-size: 14px;
+  }
+  .emittiv-filter-select:hover {
+    border-color: var(--emittiv-splash);
+  }
+  .emittiv-filter-select:focus {
+    outline: none;
+    border-color: var(--emittiv-splash);
+  }
+
+  /* --- Status Chips — multi-select toggle row --- */
+  .emittiv-status-chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+    align-items: center;
+  }
+
+  .emittiv-status-chip {
+    padding: 3px 10px;
+    font-size: 11px;
+    font-weight: 400;
+    border: 1px solid var(--emittiv-dark);
+    border-radius: 12px;
+    background: transparent;
+    color: var(--emittiv-light);
+    cursor: pointer;
+    transition: all 150ms cubic-bezier(0.4, 0, 0.2, 1);
+    white-space: nowrap;
+    user-select: none;
+  }
+
+  .emittiv-status-chip:hover {
+    border-color: var(--emittiv-lighter);
+    color: var(--emittiv-white);
+  }
+
+  .emittiv-status-chip--active {
+    background-color: var(--emittiv-splash);
+    border-color: var(--emittiv-splash);
+    color: var(--emittiv-black);
+    font-weight: 600;
+  }
+
+  .emittiv-status-chip--active:hover {
+    background-color: #ea580c;
+    border-color: #ea580c;
+  }
+
+  .emittiv-status-chip--preset {
+    font-weight: 600;
+    letter-spacing: 0.02em;
+  }
+
+  .emittiv-status-chips__sep {
+    width: 1px;
+    height: 16px;
+    background: var(--emittiv-dark);
+    flex-shrink: 0;
+  }
+
+  /* --- Date Range Filter --- */
+  .emittiv-date-range {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+  }
+
+  .emittiv-date-input {
+    padding: 5px 8px;
+    background-color: var(--emittiv-darker);
+    border: 1px solid var(--emittiv-dark);
+    border-radius: 4px;
+    color: var(--emittiv-white);
+    font-size: 12px;
+    font-family: var(--font-body);
+    transition: border-color 150ms cubic-bezier(0.4, 0, 0.2, 1);
+    color-scheme: dark;
+  }
+
+  .emittiv-date-input:hover {
+    border-color: var(--emittiv-splash);
+  }
+
+  .emittiv-date-input:focus {
+    outline: none;
+    border-color: var(--emittiv-splash);
+  }
+
+  .emittiv-date-range__sep {
+    color: var(--emittiv-dark);
+    font-size: 12px;
+    user-select: none;
+  }
+
+  /* --- FAB (Floating Action Button) --- */
+  .emittiv-fab {
+    width: 48px;
+    height: 48px;
+    border-radius: 9999px;
+    background-color: var(--emittiv-splash);
+    color: var(--emittiv-black);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    box-shadow:
+      0 10px 15px -3px rgba(0, 0, 0, 0.1),
+      0 4px 6px -4px rgba(0, 0, 0, 0.1);
+    transition:
+      transform 150ms cubic-bezier(0.4, 0, 0.2, 1),
+      background-color 150ms cubic-bezier(0.4, 0, 0.2, 1);
+    cursor: pointer;
+  }
+  .emittiv-fab:hover {
+    background-color: #ea580c;
+    transform: scale(1.05);
+  }
+  .emittiv-fab:active {
+    transform: scale(0.95);
+  }
+  /* --- Small FAB (32px, rounded square) --- */
+  .emittiv-fab-sm {
+    width: 32px;
+    height: 32px;
+    border-radius: 4px;
+    background-color: var(--emittiv-splash);
+    color: var(--emittiv-black);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    transition:
+      transform 150ms cubic-bezier(0.4, 0, 0.2, 1),
+      background-color 150ms cubic-bezier(0.4, 0, 0.2, 1);
+    cursor: pointer;
+    flex-shrink: 0;
+  }
+  .emittiv-fab-sm:hover {
+    background-color: #ea580c;
+    transform: scale(1.05);
+  }
+  .emittiv-fab-sm:active {
+    transform: scale(0.95);
+  }
+  .emittiv-fab-sm svg {
+    width: 16px;
+    height: 16px;
+  }
+
+  .emittiv-fab svg {
+    width: 24px;
+    height: 24px;
+  }
+
+  /* --- Bulk Action Bar --- */
+  .emittiv-bulk-bar {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 12px;
+    background-color: var(--emittiv-darker);
+    border: 1px solid var(--emittiv-splash);
+    border-radius: 6px;
+    margin-bottom: 12px;
+  }
+
+  .emittiv-bulk-bar__count {
+    font-size: 13px;
+    font-weight: 500;
+    color: var(--emittiv-splash);
+    white-space: nowrap;
+  }
+
+  .emittiv-bulk-bar__select {
+    height: 28px;
+    padding: 4px 24px 4px 8px;
+    font-size: 12px;
+    background-color: var(--emittiv-black);
+    border: 1px solid var(--emittiv-dark);
+    border-radius: 4px;
+    color: var(--emittiv-white);
+    cursor: pointer;
+    appearance: none;
+    background-image: url("data:image/svg+xml,%3csvg xmlns='http://www.w3.org/2000/svg' fill='none' viewBox='0 0 20 20'%3e%3cpath stroke='%23999' stroke-linecap='round' stroke-linejoin='round' stroke-width='1.5' d='M6 8l4 4 4-4'/%3e%3c/svg%3e");
+    background-position: right 4px center;
+    background-repeat: no-repeat;
+    background-size: 14px 10px;
+  }
+
+  .emittiv-bulk-bar__select:hover {
+    border-color: var(--emittiv-light);
+  }
+
+  /* --- Checkbox --- */
+  .emittiv-checkbox {
+    width: 16px;
+    height: 16px;
+    accent-color: var(--emittiv-splash);
+    cursor: pointer;
+  }
+
+  /* --- Card Selected State --- */
+  .emittiv-card--selected {
+    border-color: var(--emittiv-splash) !important;
+    background-color: rgba(255, 153, 0, 0.05) !important;
+  }
+} /* end @layer utilities */
+
+/* Currency Tooltip — CSS-only hover tooltip for multi-currency display */
+.emittiv-currency-tooltip {
+  position: relative;
+  cursor: default;
+  border-bottom: 1px dotted var(--emittiv-dark);
+}
+
+.emittiv-currency-tooltip::after {
+  content: attr(data-tooltip);
+  position: absolute;
+  top: 100%;
+  left: 50%;
+  transform: translateX(-50%);
+  margin-top: 4px;
+  padding: 4px 8px;
+  background: var(--emittiv-black);
+  border: 1px solid var(--emittiv-dark);
+  border-radius: 4px;
+  color: var(--emittiv-lighter);
+  font-size: 11px;
+  white-space: nowrap;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 300ms cubic-bezier(0.4, 0, 0.2, 1);
+  z-index: 50;
+}
+
+.emittiv-currency-tooltip:hover::after {
+  opacity: 1;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}

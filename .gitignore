@@ -1,0 +1,122 @@
+# Logs
+logs
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+lerna-debug.log*
+
+node_modules
+dist
+dist-ssr
+*.local
+
+# Application config - NEVER commit these files
+# Exception: Template and example files are allowed
+e-fees.config
+e-fees.config.dev
+e-fees.config.local
+.env
+.env.local
+.env.dev
+.env.development
+.env.development.local
+.env.test
+.env.test.local
+.env.production
+.env.production.local
+# Allow example and template files
+# e-fees.config.example and e-fees.config.local.example were removed
+# 2026-09-15 (security pass, PR-2) - both had diverged from what
+# src-tauri/src/commands/settings.rs actually reads (SURREALDB_URL/NS/DB/USER/PASS
+# + TLS flags + STAFF_*/PROJECT_FOLDER_PATH), one of them describing config keys
+# and an embedded-file DB URL this app has never supported. e-fees.config.template
+# is the one kept in sync with settings.rs and README.md's own `cp` instruction.
+!e-fees.config.template
+!.env.example
+!.env.*.example
+!.env.template
+
+# Editor directories and files
+.vscode/*
+!.vscode/extensions.json
+.idea
+.DS_Store
+*.suo
+*.ntvs*
+*.njsproj
+*.sln
+*.sw?
+
+# Tauri
+src-tauri/target/
+src-tauri/Cargo.lock
+
+# Sensitive configuration files
+passwords.txt
+claude_desktop_config.json
+
+# Claude Code directory - keep documentation but ignore sensitive settings
+.claude/settings.local.json
+.claude/settings.local.json.backup
+.claude/conversations/
+.claude/*.local.json
+
+# Development artifacts - keep tauri-plugin-mcp but ignore its build artifacts
+tauri-plugin-mcp/node_modules/
+tauri-plugin-mcp/target/
+tauri-plugin-mcp/mcp-server-ts/build/
+tauri-plugin-mcp/mcp-server-ts/node_modules/
+
+# Testing and development artifacts
+test_*.js
+test-*.js
+comprehensive*.js
+status_*.js
+manual_test_*.sh
+*.traineddata
+screenshots/
+final_*.png
+*.png
+history.txt
+
+# Test coverage
+coverage/
+.nyc_output
+*.lcov
+test-results/
+playwright-report/
+
+# E2E Testing artifacts
+e2e/test-results/
+e2e/reports/
+e2e/test-projects/
+.playwright/
+pw-browsers/
+
+
+# Rust build artifacts
+target/
+
+# Git worktrees
+.worktrees/
+
+# mine_clause_usage resumability checkpoint (local run state, not source)
+e-fees-scope/.mine-clause-usage-checkpoint.jsonl
+
+# Accidental git-internals / tool-binary tracking (2026-07-17 hygiene sweep, ~75MB):
+# .git.backup/ was a pre-BFG-cleanup backup of the whole .git dir, committed as
+# regular files in the "cleaned for public release" initial commit; bfg.jar and
+# the old beta .dmg are downloaded tool/build-output binaries, not source.
+.git.backup/
+archive/tools/bfg.jar
+archive/build-artifacts/*.dmg
+
+# fp-template vendored into the Docker build context by
+# scripts/vendor-fp-template.sh - a build artefact, pinned by
+# e-fees-api/fp-template.ref, never committed.
+.vendor/
+
+# Playwright MCP session artefacts
+.playwright-mcp/

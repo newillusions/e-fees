@@ -1,0 +1,9 @@
+[workspace]
+members = [
+  "src-tauri",
+  "crates/e-fees-core",
+  "e-fees-api",
+  "e-fees-scope",
+]
+exclude = ["vendor/container-utils/rust"]
+resolver = "2"
