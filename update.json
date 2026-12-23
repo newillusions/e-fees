@@ -1,15 +1,15 @@
 {
-  "version": "0.19.0",
-  "notes": "Release v0.19.0",
-  "pub_date": "2026-12-22T11:50:19Z",
+  "version": "0.19.1",
+  "notes": "Release v0.19.1",
+  "pub_date": "2026-12-23T16:00:42Z",
   "platforms": {
     "darwin-aarch64": {
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVScXlDUVlPUlNVd2tNYm5Dc1lSWUpOYjFMUUgwY0NiS1FZaEhvNTR0OG5LZkJ3aHRxb3ZwVlVmS2lNa0xNTCtjQksvbWZMM2wrQlVMRkMzaEZvS3J2bFdEbWJNSm9xOHdnPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk3OTQwMTg0CWZpbGU6RS1GZWVzLmFwcC50YXIuZ3oKeXVRVFprWmhQN3A1WEhUMCt4M2pkdGs0WXdHenZmTUUzUFEwb1FiZjNLR3JGbSttOEYxMW1LdEdmcUQzSDF1UEJxRFlmL0ZuNkRTeEZCdTJISEdKQmc9PQo=",
-      "url": "https://apps.emittiv.studio/releases/e-fees/0.19.0/E-Fees_0.19.0_aarch64.app.tar.gz"
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVScXlDUVlPUlNVd21EUWFZdXZDb2hJM3p2TDM3L2cyNUh6Tlc1RjdjNGxHN21hV09KMEdQaVJxdDk5YnM1eUdJcFY5QnN1bVhkRWEyV2JyQUZpWjZpOEF4WHd4YXZ6V0FzPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4MDQxNjEzCWZpbGU6RS1GZWVzLmFwcC50YXIuZ3oKaVlUY3lOOU15MmEzUG0zODFmTlRMNVZXTDNTSmhIcG1VMXpaV3UzY0E1dUx1OWI2WFRrNzFXc3E0cGFIaXdRMlh6SUtYN1RacEk4TFRVbG5RTURIQlE9PQo=",
+      "url": "https://apps.emittiv.studio/releases/e-fees/0.19.1/E-Fees_0.19.1_aarch64.app.tar.gz"
     },
     "windows-x86_64": {
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVScXlDUVlPUlNVd2crUVp0RFBmMVc4bEhQU1k5aURTMEFENllwUE5weVpyQW9hd21YamRIRDV4czZMaEFnNTAxVEEyeHo4WXRqTzh4Uk5jYzd0K3R3cXhidWFvYjlXWUFnPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk3OTM1NjA2CWZpbGU6RS1GZWVzXzAuMTkuMF94NjQtc2V0dXAuZXhlCmtCd2djMzdXbWV5SEhXZTE0NW5kWmx3V3NlTnUvM1JzRFJLQzlabTRsRCt5RmJtVnhxNDFaQXRKQ1dXRlgzblRWMks2a2VQS3YralUzbWlqNXkxQkRnPT0K",
-      "url": "https://apps.emittiv.studio/releases/e-fees/0.19.0/E-Fees_0.19.0_x64-setup.exe"
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVScXlDUVlPUlNVd3NCUFR3UEdQejRqWmJLYlczUHNWS0RaRzRuTURITkUyZ1pIQ2VxeDFGYXhKYjNneU5pdks1dWlXUnUxSDFWTnFVdElveFJ0TGI1REV1RVdxbWd5bmdVPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4MDM4NTMzCWZpbGU6RS1GZWVzXzAuMTkuMV94NjQtc2V0dXAuZXhlCnFIN3JlWkMrRFJyWTRXYWM4OUEvUnlxcU1CVjRlTXczaVo4WWVMbkhPRVVSYmZkeS9GbTFNdW12c3h6eVZFSU9NMERpTDlNVlAxM1k2MnhpdzdPMUFRPT0K",
+      "url": "https://apps.emittiv.studio/releases/e-fees/0.19.1/E-Fees_0.19.1_x64-setup.exe"
     }
   }
 }
