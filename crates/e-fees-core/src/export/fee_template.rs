@@ -382,6 +382,8 @@ mod tests {
             signed_date: None,
             signed_file_path: None,
             stage_locked: None,
+            validity_days: None,
+            payment_days: None,
             sent_to: None,
         }
     }

@@ -75,8 +75,9 @@ pub use projects::{
 // Fee proposal management
 pub mod fees;
 pub use fees::{
-    clone_fee_revision, create_fee, delete_fee, get_fees, get_fees_for_project, get_fees_page,
-    unlock_fee_stage, update_fee, update_fee_pricing, write_fee_to_json, write_fee_to_json_safe,
+    check_fee_export, clone_fee_revision, create_fee, delete_fee, get_fees, get_fees_for_project,
+    get_fees_page, unlock_fee_stage, update_fee, update_fee_pricing, write_fee_to_json,
+    write_fee_to_json_safe,
 };
 
 // Company management
@@ -147,8 +148,8 @@ pub use reference_data::{
 // Settings management
 pub mod settings;
 pub use settings::{
-    get_dev_mode, get_settings, open_folder_in_explorer, reload_database_config, save_settings,
-    select_folder,
+    clear_database_password, get_dev_mode, get_settings, open_folder_in_explorer,
+    reload_database_config, save_settings, select_folder,
 };
 
 // System commands

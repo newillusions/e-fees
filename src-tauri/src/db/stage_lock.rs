@@ -18,10 +18,10 @@
 //! stored history plus a server-built entry (never the caller's `revisions[]`)
 //! and the `activity_log` row the write must emit.
 
-use super::FeeUpdate;
+use super::{FeeUpdate, PricingUpdate};
 use e_fees_core::models::{
-    plan_locked_revision_edit, record_key_string, revision_numbers, Fee, LockedRevisionEdit,
-    Revision, RevisionEditLog, STAGE_LOCK_MESSAGE,
+    dbvalue_to_json, locked_payment_status_edit, plan_locked_revision_edit, record_key_string,
+    revision_numbers, Fee, LockedRevisionEdit, Revision, RevisionEditLog, STAGE_LOCK_MESSAGE,
 };
 
 /// Refuse a pricing/stages write when the stored fee is locked.
@@ -45,7 +45,7 @@ fn norm_key(s: &str) -> String {
 /// compare as empty-string when `None`, matching how `update_fee` writes them.
 pub fn fee_update_touched_fields(stored: &Fee, upd: &FeeUpdate) -> Vec<String> {
     let opt = |o: &Option<String>| o.clone().unwrap_or_default();
-    let checks: [(&str, bool); 15] = [
+    let checks: [(&str, bool); 17] = [
         ("name", stored.name != upd.name),
         ("number", stored.number != upd.number),
         ("rev", stored.rev != upd.rev),
@@ -73,6 +73,15 @@ pub fn fee_update_touched_fields(stored: &Fee, upd: &FeeUpdate) -> Vec<String> {
             norm_key(&record_key_string(&stored.contact_id.key)) != norm_key(&upd.contact_id),
         ),
         ("revisions", stored.revisions != upd.revisions),
+        // Left out of an update means unchanged.
+        (
+            "validity_days",
+            upd.validity_days.is_some() && upd.validity_days != stored.validity_days,
+        ),
+        (
+            "payment_days",
+            upd.payment_days.is_some() && upd.payment_days != stored.payment_days,
+        ),
     ];
     checks
         .into_iter()
@@ -143,6 +152,69 @@ pub fn plan_fee_update(
     }))
 }
 
+/// What a desktop `update_fee_pricing` call may write.
+#[derive(Debug, Clone, PartialEq)]
+pub enum PricingWrite {
+    /// Write the update as sent (unlocked or missing fee).
+    AsSent,
+    /// A locked fee takes only payment status changes: write this normalised
+    /// schedule (stored lines plus the new status fields, totals recomputed)
+    /// and log the change.
+    PaymentStatusOnly(serde_json::Value),
+}
+
+/// Keys a desktop payment line carries (`PaymentScheduleEntry`). A stored line
+/// written by the HTTP API may hold display-only extras (`quoted_stage_amount`)
+/// the typed desktop schedule drops on every save; they are not compared.
+const DESKTOP_PAYMENT_LINE_KEYS: &[&str] = &[
+    "id",
+    "type",
+    "description",
+    "stage_id",
+    "stage_percentage",
+    "amount",
+    "percentage_of_total",
+    "due_date",
+    "status",
+    "invoice_number",
+    "invoice_date",
+    "paid_date",
+];
+
+/// Decide a desktop pricing write against the stored fee. Unlocked or missing
+/// fees write as sent. A locked fee takes a payment schedule alone (no
+/// pricing, post-contract items or costs) and only its status fields, via the
+/// shared [`locked_payment_status_edit`]; anything else is refused.
+pub fn plan_pricing_update(
+    stored: Option<&Fee>,
+    upd: &PricingUpdate,
+) -> Result<PricingWrite, String> {
+    let Some(stored) = stored.filter(|f| f.is_stage_locked()) else {
+        return Ok(PricingWrite::AsSent);
+    };
+    let only_schedule = upd.pricing.is_none()
+        && upd.post_contract_items.is_none()
+        && upd.reimbursable_costs.is_none();
+    let Some(schedule) = upd.payment_schedule.as_ref().filter(|_| only_schedule) else {
+        return Err(STAGE_LOCK_MESSAGE.to_string());
+    };
+    let mut stored_schedule = stored.payment_schedule.as_ref().map(dbvalue_to_json);
+    if let Some(entries) = stored_schedule
+        .as_mut()
+        .and_then(|v| v.get_mut("entries"))
+        .and_then(serde_json::Value::as_array_mut)
+    {
+        for line in entries
+            .iter_mut()
+            .filter_map(serde_json::Value::as_object_mut)
+        {
+            line.retain(|k, _| DESKTOP_PAYMENT_LINE_KEYS.contains(&k.as_str()));
+        }
+    }
+    let new = serde_json::to_value(schedule).map_err(|e| e.to_string())?;
+    locked_payment_status_edit(stored_schedule.as_ref(), &new).map(PricingWrite::PaymentStatusOnly)
+}
+
 /// Refuse-only view of [`plan_fee_update`].
 pub fn check_fee_update(stored: &Fee, upd: &FeeUpdate) -> Result<(), &'static str> {
     plan_fee_update(stored, upd).map(|_| ())
@@ -164,6 +236,7 @@ mod tests {
             author_name: "A".into(),
             notes: String::new(),
             snapshot: None,
+            reference: None,
         }
     }
 
@@ -198,6 +271,8 @@ mod tests {
             current_revision_number: None,
             current_release_number: None,
             import_source: None,
+            validity_days: None,
+            payment_days: None,
             sent_at: None,
             valid_until: None,
             signed_date: None,
@@ -233,6 +308,8 @@ mod tests {
             pricing_revisions: None,
             current_revision_number: None,
             current_release_number: None,
+            validity_days: None,
+            payment_days: None,
         }
     }
 
@@ -438,5 +515,194 @@ mod tests {
             upd.revisions = vec![];
             assert!(check_fee_update(&stored, &upd).is_ok());
         }
+    }
+
+    #[test]
+    fn a_locked_fee_refuses_a_changed_validity_or_payment_period() {
+        let mut stored = fee("Sent", None, vec![rev(1)]);
+        stored.validity_days = Some(60);
+        stored.payment_days = Some(14);
+        // Left out, or sent back unchanged: allowed.
+        assert!(check_fee_update(&stored, &same(&stored)).is_ok());
+        let mut unchanged = same(&stored);
+        unchanged.validity_days = Some(60);
+        unchanged.payment_days = Some(14);
+        assert!(check_fee_update(&stored, &unchanged).is_ok());
+        let mut validity = same(&stored);
+        validity.validity_days = Some(30);
+        assert!(check_fee_update(&stored, &validity).is_err());
+        let mut payment = same(&stored);
+        payment.payment_days = Some(30);
+        assert!(check_fee_update(&stored, &payment).is_err());
+    }
+
+    #[test]
+    fn a_locked_fee_refuses_a_changed_revision_reference() {
+        let stored = fee("Sent", None, vec![rev(1)]);
+        let mut upd = same(&stored);
+        upd.revisions[0].reference = Some("Client comments".into());
+        assert!(check_fee_update(&stored, &upd).is_err());
+    }
+
+    // ---- payment status on a locked fee (update_fee_pricing) ----
+
+    fn schedule_json() -> serde_json::Value {
+        serde_json::json!({
+            "entries": [
+                {"id": "p1", "type": "mobilisation", "description": "Mobilisation",
+                 "amount": 1000.0, "percentage_of_total": 10.0, "status": "pending"},
+                {"id": "p2", "type": "milestone", "description": "Concept", "stage_id": "s1",
+                 "stage_percentage": 100.0, "amount": 9000.0, "percentage_of_total": 90.0,
+                 "status": "pending"}
+            ],
+            "total_invoiced": 0.0, "total_paid": 0.0, "total_outstanding": 10000.0
+        })
+    }
+
+    fn fee_with_schedule(status: &str) -> Fee {
+        let mut f = fee(status, None, vec![rev(1)]);
+        f.payment_schedule = Some(e_fees_core::models::json_to_dbvalue(&schedule_json()));
+        f
+    }
+
+    fn schedule_update(schedule: serde_json::Value) -> PricingUpdate {
+        PricingUpdate {
+            pricing: None,
+            post_contract_items: None,
+            reimbursable_costs: None,
+            payment_schedule: Some(serde_json::from_value(schedule).unwrap()),
+        }
+    }
+
+    fn paid_first_line() -> serde_json::Value {
+        let mut s = schedule_json();
+        s["entries"][0]["status"] = serde_json::json!("paid");
+        s["entries"][0]["invoice_number"] = serde_json::json!("INV-7");
+        s["entries"][0]["invoice_date"] = serde_json::json!("2026-02-01");
+        s["entries"][0]["paid_date"] = serde_json::json!("2026-02-20");
+        s
+    }
+
+    #[test]
+    fn locked_fee_accepts_a_payment_status_save() {
+        for status in ["Sent", "Accepted"] {
+            let f = fee_with_schedule(status);
+            let planned = plan_pricing_update(Some(&f), &schedule_update(paid_first_line()))
+                .unwrap_or_else(|m| {
+                    panic!("{status}: payment status must save on a locked fee: {m}")
+                });
+            let PricingWrite::PaymentStatusOnly(written) = planned else {
+                panic!("{status}: expected a status-only write");
+            };
+            assert_eq!(written["entries"][0]["status"], "paid");
+            assert_eq!(written["entries"][0]["invoice_number"], "INV-7");
+            assert_eq!(written["entries"][0]["paid_date"], "2026-02-20");
+            assert_eq!(written["total_paid"], serde_json::json!(1000.0));
+            assert_eq!(written["total_outstanding"], serde_json::json!(9000.0));
+        }
+    }
+
+    #[test]
+    fn locked_fee_refuses_amount_percentage_and_stage_link_changes() {
+        let f = fee_with_schedule("Sent");
+        for (key, val) in [
+            ("amount", serde_json::json!(9500.0)),
+            ("percentage_of_total", serde_json::json!(80.0)),
+            ("stage_percentage", serde_json::json!(50.0)),
+            ("stage_id", serde_json::json!("s2")),
+        ] {
+            let mut s = paid_first_line();
+            s["entries"][1][key] = val;
+            assert!(
+                plan_pricing_update(Some(&f), &schedule_update(s)).is_err(),
+                "{key} must stay locked"
+            );
+        }
+    }
+
+    #[test]
+    fn locked_fee_refuses_adding_and_removing_payment_lines() {
+        let f = fee_with_schedule("Sent");
+        let mut added = paid_first_line();
+        added["entries"]
+            .as_array_mut()
+            .unwrap()
+            .push(serde_json::json!(
+            {"id": "p3", "type": "milestone", "description": "x", "amount": 1.0,
+             "percentage_of_total": 0.0, "status": "pending"}));
+        let mut removed = paid_first_line();
+        removed["entries"].as_array_mut().unwrap().pop();
+        for s in [added, removed] {
+            assert!(plan_pricing_update(Some(&f), &schedule_update(s)).is_err());
+        }
+    }
+
+    #[test]
+    fn locked_fee_refuses_every_other_price_field_next_to_a_payment_status() {
+        use e_fees_core::models::PricingBreakdown;
+        let f = fee_with_schedule("Sent");
+        let mut with_pricing = schedule_update(paid_first_line());
+        with_pricing.pricing = Some(PricingBreakdown::default());
+        let mut with_items = schedule_update(paid_first_line());
+        with_items.post_contract_items = Some(vec![]);
+        let mut with_costs = schedule_update(paid_first_line());
+        with_costs.reimbursable_costs = Some(vec![]);
+        let no_schedule = PricingUpdate {
+            pricing: Some(PricingBreakdown::default()),
+            post_contract_items: None,
+            reimbursable_costs: None,
+            payment_schedule: None,
+        };
+        for upd in [with_pricing, with_items, with_costs, no_schedule] {
+            assert_eq!(
+                plan_pricing_update(Some(&f), &upd),
+                Err(STAGE_LOCK_MESSAGE.to_string())
+            );
+        }
+    }
+
+    #[test]
+    fn unlocked_fee_writes_the_update_as_sent() {
+        let f = fee_with_schedule("Draft");
+        let mut s = paid_first_line();
+        s["entries"][1]["amount"] = serde_json::json!(9500.0);
+        assert_eq!(
+            plan_pricing_update(Some(&f), &schedule_update(s)),
+            Ok(PricingWrite::AsSent)
+        );
+        assert_eq!(
+            plan_pricing_update(None, &schedule_update(paid_first_line())),
+            Ok(PricingWrite::AsSent)
+        );
+    }
+
+    #[test]
+    fn recording_a_payment_status_does_not_unlock_the_periods() {
+        let mut stored = fee_with_schedule("Sent");
+        stored.validity_days = Some(60);
+        stored.payment_days = Some(14);
+        // The pricing path writes the schedule and nothing else.
+        let planned = plan_pricing_update(Some(&stored), &schedule_update(paid_first_line()));
+        let Ok(PricingWrite::PaymentStatusOnly(written)) = planned else {
+            panic!("a payment status must save on a locked fee");
+        };
+        assert!(written.get("validity_days").is_none() && written.get("payment_days").is_none());
+        // The fee update path refuses a period that rides along with it.
+        for (validity, payment) in [(Some(30), None), (None, Some(30))] {
+            let mut upd = same(&stored);
+            upd.payment_schedule = schedule_update(paid_first_line()).payment_schedule;
+            upd.validity_days = validity;
+            upd.payment_days = payment;
+            assert!(check_fee_update(&stored, &upd).is_err());
+        }
+    }
+
+    #[test]
+    fn recording_a_payment_status_does_not_unlock_the_revision_reference() {
+        let stored = fee_with_schedule("Sent");
+        let mut upd = same(&stored);
+        upd.payment_schedule = schedule_update(paid_first_line()).payment_schedule;
+        upd.revisions[0].reference = Some("Client comments".into());
+        assert!(check_fee_update(&stored, &upd).is_err());
     }
 }

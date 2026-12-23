@@ -23,7 +23,12 @@
   import { getFolderForStatus, moveProjectFolder } from '$lib/api/folderManagement';
   import { exportIndesignWorkbook } from '$lib/api/revisions';
   import { logger, logApiError } from '$lib/services/logger';
-  import { PROPOSAL_STATUS_OPTIONS, type ProposalStatus } from '$lib/constants';
+  import {
+    PROPOSAL_STATUS_OPTIONS,
+    DEFAULT_PROPOSAL_VALIDITY_DAYS,
+    DEFAULT_PROPOSAL_PAYMENT_DAYS,
+    type ProposalStatus
+  } from '$lib/constants';
   import BaseModal from './BaseModal.svelte';
   import FormInput from './FormInput.svelte';
   import FormSelect from './FormSelect.svelte';
@@ -33,7 +38,8 @@
   import CompanyModal from './CompanyModal.svelte';
   import ContactModal from './ContactModal.svelte';
   import type { Fee, Project, Company, Contact, UnknownSurrealThing } from '../../types';
-  import type { PricingBreakdown } from '../../types/database';
+  import type { PricingBreakdown, Revision } from '../../types/database';
+  import { revisionReferenceOf, withRevisionReference } from '$lib/utils/revisionReference';
   import FeePricingModal from './pricing/FeePricingModal.svelte';
   import CurrencyAmount from './CurrencyAmount.svelte';
   import ScopeViewer from './scope/ScopeViewer.svelte';
@@ -70,6 +76,11 @@
     staff_email: string;
     staff_phone: string;
     staff_position: string;
+    // Empty on proposals made before these existed
+    validity_days: number | string;
+    payment_days: number | string;
+    // Held on the newest revision, not on the proposal itself
+    revision_reference: string;
   }
 
   let formData: ProposalFormData = $state({
@@ -87,7 +98,10 @@
     strap_line: 'sensory design studio',
     staff_email: '',
     staff_phone: '',
-    staff_position: ''
+    staff_position: '',
+    validity_days: '',
+    payment_days: '',
+    revision_reference: ''
   });
 
   // Validation setup
@@ -402,6 +416,46 @@
     }
   }
 
+  // The revision history to save, with the reference on its newest entry.
+  function revisionsToSave(stored: Revision[]): Revision[] {
+    return withRevisionReference(stored, formData.revision_reference, {
+      revision_number: parseInt(formData.rev) || 1,
+      revision_date: new Date().toISOString(),
+      author_email: formData.staff_email,
+      author_name: formData.staff_name,
+      notes: ''
+    });
+  }
+
+  // The form as proposal fields: the reference lives on a revision, not on the proposal.
+  function formFields() {
+    const { revision_reference: _, ...fields } = formData;
+    return { ...fields, ...proposalPeriods() };
+  }
+
+  // An empty field is left out, so the stored value (if any) is kept.
+  function proposalPeriods(): {
+    validity_days: number | undefined;
+    payment_days: number | undefined;
+  } {
+    // An emptied number input binds null
+    const days = (value: number | string) =>
+      value === '' || value == null ? undefined : Number(value);
+    return {
+      validity_days: days(formData.validity_days),
+      payment_days: days(formData.payment_days)
+    };
+  }
+
+  // The InDesign template has these numbers written into it and no field for others.
+  const otherPeriod = $derived.by(() => {
+    const { validity_days, payment_days } = proposalPeriods();
+    return (
+      (validity_days ?? DEFAULT_PROPOSAL_VALIDITY_DAYS) !== DEFAULT_PROPOSAL_VALIDITY_DAYS ||
+      (payment_days ?? DEFAULT_PROPOSAL_PAYMENT_DAYS) !== DEFAULT_PROPOSAL_PAYMENT_DAYS
+    );
+  });
+
   // Create proposal with loading state
   async function handleCreate() {
     await withLoadingState(
@@ -415,12 +469,12 @@
         const timestamp = new Date().toISOString();
 
         const proposalData = {
-          ...formData,
+          ...formFields(),
           rev: parseInt(formData.rev) || 1,
           project_id: projectId,
           company_id: companyId,
           contact_id: contactId,
-          revisions: [],
+          revisions: revisionsToSave([]),
           time: {
             created_at: timestamp,
             updated_at: timestamp
@@ -510,12 +564,12 @@
     const contactId = formData.contact_id || '';
 
     const updateData = {
-      ...formData,
+      ...formFields(),
       rev: parseInt(formData.rev) || 1,
       project_id: projectId,
       company_id: companyId,
       contact_id: contactId,
-      revisions: activeProposal?.revisions || []
+      revisions: revisionsToSave(activeProposal?.revisions || [])
     };
 
     // Check if status has changed and would result in different project status
@@ -598,12 +652,12 @@
           const contactId = formData.contact_id || '';
 
           updateData = {
-            ...formData,
+            ...formFields(),
             rev: parseInt(formData.rev) || 1,
             project_id: projectId,
             company_id: companyId,
             contact_id: contactId,
-            revisions: activeProposal?.revisions || []
+            revisions: revisionsToSave(activeProposal?.revisions || [])
           };
         }
 
@@ -778,7 +832,10 @@
       strap_line: 'sensory design studio',
       staff_email: $settingsStore.staff_email || '',
       staff_phone: $settingsStore.staff_phone || '',
-      staff_position: $settingsStore.staff_position || ''
+      staff_position: $settingsStore.staff_position || '',
+      validity_days: DEFAULT_PROPOSAL_VALIDITY_DAYS,
+      payment_days: DEFAULT_PROPOSAL_PAYMENT_DAYS,
+      revision_reference: ''
     };
 
     formErrors = {};
@@ -1050,7 +1107,10 @@
       strap_line: proposal.strap_line || 'sensory design studio',
       staff_email: proposal.staff_email || '',
       staff_phone: proposal.staff_phone || '',
-      staff_position: proposal.staff_position || ''
+      staff_position: proposal.staff_position || '',
+      validity_days: proposal.validity_days ?? '',
+      payment_days: proposal.payment_days ?? '',
+      revision_reference: revisionReferenceOf(proposal.revisions)
     };
 
     // Set search texts for selected items
@@ -1286,6 +1346,13 @@
           <FormInput label="Revision" bind:value={formData.rev} placeholder="1" min={1} />
         </div>
 
+        <FormInput
+          label="Revision reference"
+          bind:value={formData.revision_reference}
+          placeholder="What this revision answers to, e.g. RFP"
+          maxlength={60}
+        />
+
         <!-- Status and Package -->
         <div class="emittiv-form-grid">
           <FormSelect
@@ -1354,6 +1421,35 @@
           />
         </div>
       </div>
+    </div>
+
+    <!-- Validity and payment period, per proposal -->
+    <div class="emittiv-form-section">
+      <div class="emittiv-form-grid">
+        <FormInput
+          label="Valid for (days)"
+          type="number"
+          min={1}
+          max={365}
+          bind:value={formData.validity_days}
+          placeholder={String(DEFAULT_PROPOSAL_VALIDITY_DAYS)}
+        />
+        <FormInput
+          label="Payment due (days)"
+          type="number"
+          min={1}
+          max={365}
+          bind:value={formData.payment_days}
+          placeholder={String(DEFAULT_PROPOSAL_PAYMENT_DAYS)}
+        />
+      </div>
+      {#if otherPeriod}
+        <p role="alert" class="text-sm" style="color: var(--color-warning, #f59e0b);">
+          These values are saved with the proposal. The InDesign workbook and project JSON are only
+          made with {DEFAULT_PROPOSAL_VALIDITY_DAYS} and {DEFAULT_PROPOSAL_PAYMENT_DAYS} days. This app has no button for a proposal PDF with other
+          values; it is made on request.
+        </p>
+      {/if}
     </div>
 
     <!-- Pricing Section (Edit Mode Only) -->
@@ -1444,9 +1540,9 @@
           </Button>
         </div>
         <p class="text-emittiv-light text-xs mt-2">
-          Generates a linked pricing .xlsx workbook saved to the project's 02 Proposal folder
-          (or system temp directory if the folder is missing). The file is revealed in Finder
-          after export.
+          Generates a linked pricing .xlsx workbook saved to the project's 02 Proposal folder (or
+          system temp directory if the folder is missing). The file is revealed in Finder after
+          export.
         </p>
       </div>
     {/if}

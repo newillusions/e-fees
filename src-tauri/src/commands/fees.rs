@@ -191,11 +191,8 @@ pub async fn write_fee_to_json(
     rfp_id: String,
     state: State<'_, AppState>,
     app_handle: AppHandle,
+    keep_old: Option<bool>,
 ) -> Result<String, String> {
-    use fee_json::{
-        build_fee_json, build_fee_json_paths, rename_template_file_if_needed, write_json_to_file,
-    };
-
     info!("Writing fee {} to JSON file", rfp_id);
 
     // Get fee and related records using targeted queries (not fetch-all)
@@ -246,20 +243,29 @@ pub async fn write_fee_to_json(
         );
     }
 
-    // Build paths and JSON data
-    let paths = build_fee_json_paths(&project_folder_path, &project);
-    let json_data = build_fee_json(&fee, &project, &company, &contact);
+    let path = fee_json::export_fee_json_files(
+        &project_folder_path,
+        &fee,
+        &project,
+        &company,
+        &contact,
+        keep_old.unwrap_or(false),
+    )?;
 
-    // Rename template file if needed
-    rename_template_file_if_needed(&paths.old_json_path, &paths.new_json_path)?;
+    Ok(format!("Successfully wrote fee data to: {}", path))
+}
 
-    // Write JSON file
-    write_json_to_file(&paths.new_json_path, &json_data)?;
-
-    Ok(format!(
-        "Successfully wrote fee data to: {}",
-        paths.new_json_path
-    ))
+/// Refuse, before the desktop creates or renames anything, a fee whose values no client output can
+/// print.
+#[tauri::command]
+pub async fn check_fee_export(fee_id: String, state: State<'_, AppState>) -> Result<(), String> {
+    let manager = state.read().await;
+    let fee = manager
+        .get_fee_by_id(&fee_id)
+        .await
+        .map_err(|e| format!("Failed to fetch fee: {}", e))?
+        .ok_or_else(|| format!("Fee not found: {}", fee_id))?;
+    e_fees_core::export::check_printable_periods(&fee).map_err(|e| e.to_string())
 }
 
 /// Write fee proposal data to JSON file with enhanced error handling.
@@ -273,9 +279,7 @@ pub async fn write_fee_to_json_safe(
     state: State<'_, AppState>,
     app_handle: AppHandle,
 ) -> Result<String, String> {
-    use fee_json::{
-        build_fee_json, build_fee_json_paths, rename_template_file_if_needed, write_json_to_file,
-    };
+    use fee_json::{build_fee_json_paths, rename_template_file_if_needed, write_json_to_file};
 
     info!("Writing fee {} to JSON file (safe mode)", fee_id);
 
@@ -383,7 +387,7 @@ pub async fn write_fee_to_json_safe(
     }
 
     // Build JSON data
-    let json_data = build_fee_json(&fee, &project, &company, &contact);
+    let json_data = fee_json::client_fee_json_for(&fee, &project, &company, &contact, &paths)?;
 
     // Check for placeholder content
     if check_placeholder_content(&json_data) {

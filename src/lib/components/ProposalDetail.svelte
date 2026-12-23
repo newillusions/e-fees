@@ -19,7 +19,7 @@
     checkProjectFolderExists,
     checkVarJsonExists,
     checkVarJsonTemplateExists,
-    renameVarJsonWithOldSuffix
+    checkFeeExport
   } from '$lib/api';
   import { cloneFeeRevision, getFeesForProject, exportFeeTemplate } from '$lib/api/revisions';
   import { save } from '@tauri-apps/plugin-dialog';
@@ -154,6 +154,9 @@
         return;
       }
 
+      // Refuse before any folder or file is created or renamed
+      await checkFeeExport(proposalId);
+
       // Check if project folder already exists
       const folderExists = await checkProjectFolderExists(projectNumber, projectName);
 
@@ -188,11 +191,9 @@
               cancelText: 'Cancel',
               onConfirm: async () => {
                 try {
-                  // Rename existing JSON file with _old suffix
-                  const renameResult = await renameVarJsonWithOldSuffix(projectNumber, projectName);
-
-                  // Now create new JSON file
-                  const jsonResult = await writeFeeToJson(proposalId);
+                  // Keeps the existing file with an _old suffix, and only once the new one
+                  // may be written
+                  const jsonResult = await writeFeeToJson(proposalId, true);
 
                   warningModal = {
                     isOpen: true,

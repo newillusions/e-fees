@@ -316,10 +316,6 @@
 
   // Save pricing data
   async function handleSave() {
-    if (locked) {
-      error = 'Stages are locked: unlock them to edit this issued fee';
-      return;
-    }
     if (!fee?.id) {
       error = 'Cannot save: No fee ID';
       return;
@@ -337,12 +333,17 @@
         return;
       }
 
-      const pricingUpdate: PricingUpdate = {
-        pricing: buildPricingBreakdown(),
-        post_contract_items: postContractItems,
-        reimbursable_costs: reimbursableCosts,
-        payment_schedule: paymentSchedule
-      };
+      // A locked fee only takes payment status changes (invoiced/paid, dates,
+      // references): send the schedule alone. The backend refuses anything
+      // else and writes the activity log entry itself.
+      const pricingUpdate: PricingUpdate = locked
+        ? { payment_schedule: paymentSchedule }
+        : {
+            pricing: buildPricingBreakdown(),
+            post_contract_items: postContractItems,
+            reimbursable_costs: reimbursableCosts,
+            payment_schedule: paymentSchedule
+          };
 
       const updatedFee = await updateFeePricing(feeId, pricingUpdate);
 
@@ -352,12 +353,14 @@
       // added explicitly here (obs: dispatched 2026-09-27 activity-feed
       // task; pricing edits are one of the most frequent fee writes and
       // were entirely unlogged).
-      feeLogger.onUpdate(updatedFee, [
-        'pricing',
-        'post_contract_items',
-        'reimbursable_costs',
-        'payment_schedule'
-      ]);
+      if (!locked) {
+        feeLogger.onUpdate(updatedFee, [
+          'pricing',
+          'post_contract_items',
+          'reimbursable_costs',
+          'payment_schedule'
+        ]);
+      }
 
       message = 'Pricing saved successfully';
       baseline = snapshotState();
@@ -471,7 +474,8 @@
         <p class="emittiv-alert__title">Stages are locked</p>
         <p class="emittiv-alert__subtitle">
           This fee has been issued or accepted. Create a new revision to change pricing, or unlock
-          it explicitly (the unlock is logged).
+          it explicitly (the unlock is logged). Payment status (invoiced, paid) can still be
+          recorded on the Payments tab.
         </p>
         <div class="flex gap-2 items-center">
           <input
@@ -494,7 +498,10 @@
     {/if}
 
     <!-- Tab Content (a disabled fieldset makes every panel input read-only while locked) -->
-    <fieldset disabled={locked} class="flex-1 overflow-y-auto pr-1 min-w-0 border-0 p-0 m-0">
+    <fieldset
+      disabled={locked && activeTab !== 'payments'}
+      class="flex-1 overflow-y-auto pr-1 min-w-0 border-0 p-0 m-0"
+    >
       {#if activeTab === 'stages' || activeTab === 'disciplines'}
         <div class="mb-3 flex flex-wrap items-center gap-2" data-testid="fee-presets">
           <select bind:value={selectedPreset} aria-label="Fee preset">
@@ -537,6 +544,7 @@
           {config}
           designTotal={totals.design_phase_total}
           onUpdate={handlePaymentScheduleUpdate}
+          statusOnly={locked}
         />
       {/if}
     </fieldset>
@@ -607,7 +615,12 @@
     <div class="flex justify-end gap-2 mt-3 pt-3 border-t border-emittiv-dark">
       <Button variant="secondary" size="md" on:click={requestClose} disabled={saving}>Cancel</Button
       >
-      <Button variant="primary" size="md" on:click={handleSave} disabled={saving || locked}>
+      <Button
+        variant="primary"
+        size="md"
+        on:click={handleSave}
+        disabled={saving || (locked && !isDirty)}
+      >
         {#if saving}
           <div class="emittiv-spinner-sm"></div>
         {/if}

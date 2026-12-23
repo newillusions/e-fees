@@ -26,6 +26,9 @@ use crate::models::fee::{Fee, PaymentSchedule, PostContractItem, ReimbursableCos
 /// Returns `Ok(Vec<u8>)` containing the raw xlsx bytes on success, or
 /// `Err(String)` describing the failure reason.
 pub fn generate_indesign_workbook(fee: &Fee) -> Result<Vec<u8>, String> {
+    // The InDesign template this feeds has the periods written into it.
+    super::check_printable_periods(fee).map_err(|e| e.to_string())?;
+
     let pricing = fee
         .pricing_typed()
         .ok_or_else(|| "No pricing data".to_string())?;
@@ -433,6 +436,8 @@ mod tests {
             signed_date: None,
             signed_file_path: None,
             stage_locked: None,
+            validity_days: None,
+            payment_days: None,
             sent_to: None,
         }
     }
@@ -722,5 +727,23 @@ mod tests {
             sheet_count, 7,
             "design-only should still have 7 sheets (empty costs sheet included)"
         );
+    }
+
+    #[test]
+    fn workbook_is_refused_for_a_period_the_template_cannot_print() {
+        let mut fee = make_full_fee();
+        fee.validity_days = Some(60);
+        fee.payment_days = Some(14);
+        assert!(generate_indesign_workbook(&fee).is_ok());
+        fee.validity_days = Some(30);
+        let error = generate_indesign_workbook(&fee).unwrap_err();
+        assert!(
+            error.contains("validity") && error.contains("30"),
+            "{error}"
+        );
+        fee.validity_days = None;
+        fee.payment_days = Some(45);
+        let error = generate_indesign_workbook(&fee).unwrap_err();
+        assert!(error.contains("payment") && error.contains("45"), "{error}");
     }
 }

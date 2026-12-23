@@ -70,6 +70,8 @@ export interface Revision {
   author_email: string; // valid email
   author_name: string;
   notes: string;
+  /** What this revision answers to (e.g. "RFP"), printed in the document-control table. */
+  reference?: string;
 }
 
 // Main entities
@@ -128,6 +130,10 @@ export interface Fee {
    * unlocked (logged to activity_log); `true` = locked.
    */
   stage_locked?: boolean;
+  /** Days the proposal stays valid; unset on proposals made before the field existed. */
+  validity_days?: number;
+  /** Days within which payment is due; unset as above. */
+  payment_days?: number;
   /** ISO date (YYYY-MM-DD) the proposal stops being valid. Internal expiry tracking only; never auto-filled into client documents. */
   valid_until?: string;
   import_source?: {

@@ -116,6 +116,7 @@ export class ApiClient {
   static deleteFee = fees.deleteFee;
   static writeFeeToJson = fees.writeFeeToJson;
   static writeFeeToJsonSafe = fees.writeFeeToJsonSafe;
+  static checkFeeExport = fees.checkFeeExport;
 
   // Filesystem methods
   static selectFolder = filesystem.selectFolder;
@@ -191,6 +192,7 @@ export const {
   deleteFee,
   writeFeeToJson,
   writeFeeToJsonSafe,
+  checkFeeExport,
 
   // Pagination operations
   getProjectsPage,

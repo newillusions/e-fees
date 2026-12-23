@@ -134,6 +134,45 @@ pub struct Fee {
     /// status next moves into Sent/Accepted. Schemaless on the `fee` table.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub stage_locked: Option<bool>,
+    /// Days this proposal stays valid. `None` on proposals created before the
+    /// field existed: they keep the template's own wording.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub validity_days: Option<i64>,
+    /// Days within which this proposal asks for payment. `None` as above.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub payment_days: Option<i64>,
+}
+
+/// Starting values of a new fee proposal (owner, 23 December: "60 and 14").
+/// They are also the numbers written in the locked proposal template.
+pub const DEFAULT_VALIDITY_DAYS: i64 = 60;
+pub const DEFAULT_PAYMENT_DAYS: i64 = 14;
+/// Accepted range for both values.
+pub const PROPOSAL_DAYS_RANGE: std::ops::RangeInclusive<i64> = 1..=365;
+
+/// Error text when a validity or payment period is out of range.
+pub fn check_proposal_days(
+    validity_days: Option<i64>,
+    payment_days: Option<i64>,
+) -> Result<(), String> {
+    for (label, value) in [("Validity", validity_days), ("Payment", payment_days)] {
+        if value.is_some_and(|d| !PROPOSAL_DAYS_RANGE.contains(&d)) {
+            return Err(format!(
+                "{label} days must be a whole number from {} to {}",
+                PROPOSAL_DAYS_RANGE.start(),
+                PROPOSAL_DAYS_RANGE.end()
+            ));
+        }
+    }
+    Ok(())
+}
+
+fn default_validity_days() -> Option<i64> {
+    Some(DEFAULT_VALIDITY_DAYS)
+}
+
+fn default_payment_days() -> Option<i64> {
+    Some(DEFAULT_PAYMENT_DAYS)
 }
 
 /// Statuses that lock a fee's stages/pricing once reached (issued or accepted).
@@ -232,6 +271,16 @@ pub struct SeenFeeState {
     pub lock: serde_json::Value,
     pub revision_count: i64,
     pub revision_max: i64,
+    /// `time.updated_at` of the row as read. Every write stamps it, so a
+    /// payment schedule, price or amount changed in between is caught even
+    /// though it is not part of the lock state.
+    pub updated_at: String,
+    /// The payment schedule as read, for writes that rewrite it (a locked
+    /// fee's payment status save). Compared in the transaction by
+    /// [`seen_schedule_guard_statement`], so a changed amount or another
+    /// person's recorded payment is caught even by a writer that did not
+    /// stamp `updated_at`, or one that unlocked, changed and re-locked.
+    pub schedule: Option<serde_json::Value>,
 }
 
 impl SeenFeeState {
@@ -243,17 +292,35 @@ impl SeenFeeState {
                 .map_or_else(|| serde_json::json!("unset"), serde_json::Value::Bool),
             revision_count: stored.revisions.len() as i64,
             revision_max: max_revision_number(&stored.revisions),
+            updated_at: stored.time.updated_at.to_string(),
+            schedule: None,
         }
     }
 
+    /// This state plus the stored payment schedule (see `schedule`).
+    pub fn with_schedule_of(mut self, stored: &Fee) -> Self {
+        self.schedule = Some(
+            stored
+                .payment_schedule
+                .as_ref()
+                .map_or(serde_json::Value::Null, super::common::dbvalue_to_json),
+        );
+        self
+    }
+
     /// The `(name, value)` bindings [`seen_state_guard_statement`] reads.
-    pub fn bindings(&self) -> [(&'static str, serde_json::Value); 4] {
-        [
+    pub fn bindings(&self) -> Vec<(&'static str, serde_json::Value)> {
+        let mut out = vec![
             ("seen_status", serde_json::json!(self.status)),
             ("seen_rev_count", serde_json::json!(self.revision_count)),
             ("seen_rev_max", serde_json::json!(self.revision_max)),
             ("seen_lock", self.lock.clone()),
-        ]
+            ("seen_updated_at", serde_json::json!(self.updated_at)),
+        ];
+        if let Some(schedule) = &self.schedule {
+            out.push(("seen_schedule", schedule.clone()));
+        }
+        out
     }
 }
 
@@ -263,7 +330,17 @@ impl SeenFeeState {
 /// earlier read. `key` must already be validated.
 pub fn seen_state_guard_statement(key: &str) -> String {
     format!(
-        "IF array::len(SELECT VALUE id FROM fee:{key} WHERE status = $seen_status AND array::len(revisions ?? []) = $seen_rev_count AND (array::max(revisions.revision_number ?? []) ?? 0) = $seen_rev_max AND (stage_locked ?? 'unset') = $seen_lock) = 0 {{ THROW '{FEE_CHANGED_MARKER}'; }};"
+        "IF array::len(SELECT VALUE id FROM fee:{key} WHERE status = $seen_status AND array::len(revisions ?? []) = $seen_rev_count AND (array::max(revisions.revision_number ?? []) ?? 0) = $seen_rev_max AND (stage_locked ?? 'unset') = $seen_lock AND time.updated_at = <datetime> $seen_updated_at) = 0 {{ THROW '{FEE_CHANGED_MARKER}'; }};"
+    )
+}
+
+/// In-transaction compare of the payment schedule against the
+/// `seen_schedule` binding (see [`SeenFeeState::schedule`]). Run it after
+/// [`seen_state_guard_statement`] in a write that rewrites the schedule from a
+/// copy read earlier. `key` must already be validated.
+pub fn seen_schedule_guard_statement(key: &str) -> String {
+    format!(
+        "IF array::len(SELECT VALUE id FROM fee:{key} WHERE payment_schedule = $seen_schedule) = 0 {{ THROW '{FEE_CHANGED_MARKER}'; }};"
     )
 }
 
@@ -618,6 +695,16 @@ pub struct FeeCreate {
     pub current_release_number: Option<i64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub import_source: Option<serde_json::Value>,
+    #[serde(
+        default = "default_validity_days",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub validity_days: Option<i64>,
+    #[serde(
+        default = "default_payment_days",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub payment_days: Option<i64>,
 }
 
 /// Fee update struct.
@@ -657,6 +744,10 @@ pub struct FeeUpdate {
     pub current_revision_number: Option<i64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub current_release_number: Option<i64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub validity_days: Option<i64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub payment_days: Option<i64>,
 }
 
 /// SurrealQL statement that stamps `sent_at` on the transition INTO Sent.
@@ -716,6 +807,11 @@ pub struct Revision {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[surreal(default)]
     pub snapshot: Option<PartySnapshot>,
+    /// What this revision answers to (e.g. "RFP"), printed in the document-control
+    /// table. Entered in the proposal editor.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[surreal(default)]
+    pub reference: Option<String>,
 }
 
 /// Company and contact details copied into an issued revision, so later edits
@@ -871,6 +967,7 @@ impl Revision {
             author_name: author_name.into(),
             notes: notes.into(),
             snapshot: None,
+            reference: None,
         }
     }
 }
@@ -1215,6 +1312,8 @@ mod tests {
             signed_date: None,
             signed_file_path: None,
             stage_locked: None,
+            validity_days: None,
+            payment_days: None,
             sent_to: None,
         }
     }
@@ -1723,6 +1822,8 @@ mod tests {
             lock: serde_json::json!("unset"),
             revision_count: 2,
             revision_max: 3,
+            updated_at: "2026-01-01T00:00:00Z".into(),
+            schedule: None,
         };
         let q = seen_state_guard_statement("k1");
         for (name, _) in fee_state.bindings() {
@@ -1875,5 +1976,27 @@ mod tests {
             stage_unlock_description("26-97191-FP-01", " scope change "),
             "Stage lock released on 26-97191-FP-01: scope change"
         );
+    }
+
+    #[test]
+    fn a_new_fee_starts_with_60_and_14_and_an_old_one_stays_empty() {
+        let body = serde_json::json!({
+            "name": "n", "number": "1", "rev": 1, "status": "Draft", "issue_date": "261223",
+            "activity": "a", "package": "p", "project_id": "p1", "company_id": "c1",
+            "contact_id": "k1", "staff_name": "s", "staff_email": "e", "staff_phone": "t",
+            "staff_position": "q", "strap_line": "l"
+        });
+        let new: FeeCreate = serde_json::from_value(body.clone()).unwrap();
+        assert_eq!((new.validity_days, new.payment_days), (Some(60), Some(14)));
+
+        let mut chosen = body.clone();
+        chosen["validity_days"] = serde_json::json!(90);
+        chosen["payment_days"] = serde_json::json!(30);
+        let new: FeeCreate = serde_json::from_value(chosen).unwrap();
+        assert_eq!((new.validity_days, new.payment_days), (Some(90), Some(30)));
+
+        // An update that says nothing must not add values to an existing fee.
+        let update: FeeUpdate = serde_json::from_value(body).unwrap();
+        assert_eq!((update.validity_days, update.payment_days), (None, None));
     }
 }

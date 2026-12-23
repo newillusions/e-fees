@@ -22,6 +22,8 @@
     designTotal: number;
     onUpdate: (schedule: PaymentSchedule) => void;
     readonly?: boolean;
+    // Locked fee: only each line's invoiced/paid status can change.
+    statusOnly?: boolean;
   }
 
   let {
@@ -31,8 +33,12 @@
     config,
     designTotal: rawDesignTotal,
     onUpdate,
-    readonly = false
+    readonly = false,
+    statusOnly = false
   }: Props = $props();
+
+  // Everything except the status button is read-only on a locked fee.
+  const canEditLines = $derived(!readonly && !statusOnly);
 
   // Design stages for milestone generation
   const designStages = $derived(
@@ -241,7 +247,7 @@
 
 <PanelCard title="Payment Schedule">
   {#snippet headerActions()}
-    {#if !readonly}
+    {#if canEditLines}
       <div class="flex items-center gap-2">
         <button type="button" class="emittiv-text-btn" onclick={generateFromPricing}>
           Generate from Pricing
@@ -257,9 +263,9 @@
       <p class="emittiv-alert__subtitle">
         Pricing has changed since this schedule was generated, or the payments no longer add up to
         the design total.
-        {#if !readonly}Regenerating replaces any manual edits.{/if}
+        {#if canEditLines}Regenerating replaces any manual edits.{/if}
       </p>
-      {#if !readonly}
+      {#if canEditLines}
         <button type="button" class="emittiv-text-btn" onclick={generateFromPricing}>
           Regenerate from Pricing
         </button>
@@ -271,7 +277,7 @@
   {#if schedule.entries.length === 0}
     <div class="p-6 text-center">
       <p class="text-emittiv-light text-sm mb-3">No payment schedule defined.</p>
-      {#if !readonly}
+      {#if canEditLines}
         <button
           type="button"
           class="emittiv-btn emittiv-btn--primary emittiv-btn--lg"
@@ -288,7 +294,7 @@
       <div class="emittiv-sortable-col--number">Fee</div>
       <div class="emittiv-sortable-col--number">Payment</div>
       <div class="emittiv-sortable-col--status">Status</div>
-      {#if !readonly}<div class="emittiv-sortable-col--action"></div>{/if}
+      {#if canEditLines}<div class="emittiv-sortable-col--action"></div>{/if}
     </div>
 
     <!-- Data rows -->
@@ -296,7 +302,7 @@
       <div class="emittiv-sortable-row emittiv-sortable-row--static emittiv-sortable-row--compact">
         <!-- Description -->
         <div class="emittiv-sortable-col--grow">
-          {#if !readonly}
+          {#if canEditLines}
             <input
               type="text"
               class="emittiv-table-input emittiv-table-input--left"
@@ -321,7 +327,7 @@
 
         <!-- Payment amount -->
         <div class="emittiv-sortable-col--number" title={whtTooltip(entry.amount)}>
-          {#if !readonly}
+          {#if canEditLines}
             <input
               type="text"
               inputmode="numeric"
@@ -358,7 +364,7 @@
         </div>
 
         <!-- Actions -->
-        {#if !readonly}
+        {#if canEditLines}
           <div class="emittiv-sortable-col--action">
             <div class="flex items-center gap-0.5">
               {#if entry.type === 'milestone' && entry.stage_id && !entry.description.includes('%')}
@@ -397,7 +403,7 @@
         </span>
       </div>
       <div class="emittiv-sortable-col--status"></div>
-      {#if !readonly}<div class="emittiv-sortable-col--action"></div>{/if}
+      {#if canEditLines}<div class="emittiv-sortable-col--action"></div>{/if}
     </div>
 
     <!-- Validation warning -->

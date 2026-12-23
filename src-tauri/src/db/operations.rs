@@ -408,6 +408,8 @@ impl DatabaseManager {
             staff_position: source.staff_position.clone(),
             strap_line: source.strap_line.clone(),
             revisions,
+            validity_days: source.validity_days,
+            payment_days: source.payment_days,
             pricing: source.pricing_typed(),
             post_contract_items: source.post_contract_items.clone(),
             reimbursable_costs: source.reimbursable_costs.clone(),

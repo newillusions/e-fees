@@ -140,3 +140,7 @@ export const STATUS_COLORS: Record<string, string> = {
 export function getStatusColor(status: string): string {
   return STATUS_COLORS[status] || 'text-emittiv-light bg-emittiv-dark';
 }
+
+// Starting values of a new proposal; the same numbers are written into the document template.
+export const DEFAULT_PROPOSAL_VALIDITY_DAYS = 60;
+export const DEFAULT_PROPOSAL_PAYMENT_DAYS = 14;

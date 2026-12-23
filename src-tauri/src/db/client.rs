@@ -60,6 +60,17 @@ pub(crate) fn build_create_fee_query(
         );
     }
 
+    e_fees_core::models::check_proposal_days(fee.validity_days, fee.payment_days)
+        .map_err(Error::thrown)?;
+    if let Some(days) = fee.validity_days {
+        optional_sets.push_str("validity_days = $validity_days, ");
+        bindings.insert("validity_days".into(), serde_json::json!(days));
+    }
+    if let Some(days) = fee.payment_days {
+        optional_sets.push_str("payment_days = $payment_days, ");
+        bindings.insert("payment_days".into(), serde_json::json!(days));
+    }
+
     // A fee created already issued/accepted starts with the lock stored
     // explicitly, so a later status move cannot unlock it.
     if e_fees_core::models::stage_lock_on_create(&fee.status) {
@@ -227,6 +238,51 @@ pub(crate) fn build_update_fee_transaction(
     (query, slot)
 }
 
+/// Bindings for [`build_locked_payment_transaction`]: the merge payload plus
+/// the seen-state the in-transaction guard compares against.
+pub(crate) fn locked_payment_bindings(
+    seen: &e_fees_core::models::SeenFeeState,
+    schedule: serde_json::Value,
+) -> serde_json::Map<String, serde_json::Value> {
+    let mut data = serde_json::Map::new();
+    data.insert("payment_schedule".into(), schedule);
+    let mut bindings = serde_json::Map::new();
+    bindings.insert("data".into(), serde_json::Value::Object(data));
+    for (name, value) in seen.bindings() {
+        bindings.insert(name.into(), value);
+    }
+    bindings
+}
+
+/// The transaction for a payment-status save on a locked fee: re-check the
+/// lock decision, MERGE the normalised schedule, write the `activity_log` rows
+/// (when something changed) and stamp `updated_at`, all or nothing. Returns the
+/// query and the result slot of the final SELECT.
+pub(crate) fn build_locked_payment_transaction(id: &str, with_log: bool) -> (String, usize) {
+    let guard = format!(
+        "{} {}",
+        e_fees_core::models::seen_state_guard_statement(id),
+        e_fees_core::models::seen_schedule_guard_statement(id)
+    );
+    let log = if with_log {
+        format!("{} ", e_fees_core::models::FIELD_CHANGES_LOG_STATEMENT)
+    } else {
+        String::new()
+    };
+    // BEGIN, state guard, schedule guard, MERGE, [log], updated_at, SELECT.
+    let slot = 5 + usize::from(with_log);
+    let query = format!(
+        "BEGIN TRANSACTION; \
+         {guard} \
+         UPDATE fee:{id} MERGE $data RETURN NONE; \
+         {log}\
+         UPDATE fee:{id} SET time.updated_at = time::now() RETURN NONE; \
+         SELECT * OMIT import_source FROM fee:{id}; \
+         COMMIT TRANSACTION;"
+    );
+    (query, slot)
+}
+
 /// The user-facing error when the in-transaction compare finds the fee changed
 /// since it was read; any other error passes through unchanged.
 pub(crate) fn map_fee_changed(err: Error) -> Error {
@@ -244,15 +300,19 @@ pub(crate) fn map_fee_changed(err: Error) -> Error {
 }
 
 /// The statement error to report from a failed transaction: the lowest-numbered
-/// one that is not the echo ("cancelled transaction" / "Cannot COMMIT") every
-/// later statement reports after the first failure.
+/// one that is not the echo ("cancelled/failed transaction" / "Cannot COMMIT")
+/// the other statements report once one fails.
 pub(crate) fn first_statement_error(mut errors: Vec<(usize, Error)>) -> Option<Error> {
     errors.sort_by_key(|(i, _)| *i);
     let root = errors
         .iter()
         .position(|(_, e)| {
             let m = e.to_string();
-            !m.contains("cancelled transaction") && !m.contains("Cannot COMMIT")
+            // SurrealDB 3.x says "cancelled transaction"; 4.1.0 says "failed
+            // transaction", and reports it for statements BEFORE the THROW too.
+            !m.contains("cancelled transaction")
+                && !m.contains("failed transaction")
+                && !m.contains("Cannot COMMIT")
         })
         .unwrap_or(0);
     if errors.is_empty() {
@@ -1039,6 +1099,15 @@ impl DatabaseClient {
             serde_json::to_value(&fee.revisions).unwrap_or(serde_json::json!([])),
         );
 
+        e_fees_core::models::check_proposal_days(fee.validity_days, fee.payment_days)
+            .map_err(Error::thrown)?;
+        if let Some(days) = fee.validity_days {
+            data.insert("validity_days".into(), serde_json::json!(days));
+        }
+        if let Some(days) = fee.payment_days {
+            data.insert("payment_days".into(), serde_json::json!(days));
+        }
+
         // Re-engage the stage lock when this edit moves the fee into
         // Sent/Accepted (same rule as PUT /fees/{id}): after an explicit
         // unlock, the next issue/acceptance locks it again. Status-only
@@ -1275,8 +1344,17 @@ impl DatabaseClient {
             ))
             .await?;
         let current: Vec<Fee> = existing.take(0)?;
-        super::stage_lock::check_pricing_write(current.first())
-            .map_err(|m| Error::thrown(m.to_string()))?;
+        // A locked fee takes only payment status changes (shared rule with the
+        // HTTP API); everything else is refused until an explicit unlock.
+        let planned = super::stage_lock::plan_pricing_update(current.first(), &pricing)
+            .map_err(Error::thrown)?;
+        if let (super::stage_lock::PricingWrite::PaymentStatusOnly(schedule), Some(stored)) =
+            (&planned, current.first())
+        {
+            return self
+                .write_locked_payment_status(id, stored, schedule.clone())
+                .await;
+        }
 
         // Build a dynamic update object with only non-None fields
         let mut update_obj = serde_json::Map::new();
@@ -1331,6 +1409,53 @@ impl DatabaseClient {
                 Err(e)
             }
         }
+    }
+
+    /// Write a payment-status edit on a locked fee: one transaction with the
+    /// lock re-check, the schedule, and one `activity_log` row per changed
+    /// tracked field (the unlocked path is logged by the frontend instead).
+    async fn write_locked_payment_status(
+        &self,
+        id: &str,
+        stored: &Fee,
+        schedule: serde_json::Value,
+    ) -> Result<Option<Fee>, Error> {
+        let mut data = serde_json::Map::new();
+        data.insert("payment_schedule".into(), schedule);
+        let changes = e_fees_core::models::fee_field_changes(stored, &data);
+        let (query, select_slot) = build_locked_payment_transaction(id, !changes.is_empty());
+
+        let mut bindings = locked_payment_bindings(
+            &e_fees_core::models::SeenFeeState::of(stored).with_schedule_of(stored),
+            data.remove("payment_schedule").unwrap_or_default(),
+        );
+        if !changes.is_empty() {
+            bindings.insert(
+                "change_entity_id".into(),
+                serde_json::Value::String(id.to_string()),
+            );
+            bindings.insert(
+                "change_entity_name".into(),
+                serde_json::Value::String(stored.number.clone()),
+            );
+            bindings.insert(
+                "change_user".into(),
+                serde_json::Value::String("desktop".into()),
+            );
+            bindings.insert(
+                "changes".into(),
+                e_fees_core::models::field_changes_json(&changes),
+            );
+        }
+
+        info!("Executing locked-fee payment status update (transaction)");
+        let mut response = self.query_bind_map(&query, bindings).await?;
+        if let Some(err) = first_statement_error(response.take_errors().into_iter().collect()) {
+            error!("locked-fee payment status update failed: {}", err);
+            return Err(map_fee_changed(err));
+        }
+        let mut fees: Vec<Fee> = response.take(select_slot)?;
+        Ok(fees.pop())
     }
 
     /// Explicitly release a fee's stage lock and log it to `activity_log` in
@@ -1581,6 +1706,22 @@ mod lock_transaction_tests {
     use super::{build_batch_status_query, build_update_fee_transaction, first_statement_error};
 
     #[test]
+    fn locked_payment_status_write_is_one_guarded_transaction() {
+        let (q, slot) = super::build_locked_payment_transaction("k1", true);
+        assert!(q.starts_with("BEGIN TRANSACTION;"), "{q}");
+        assert!(q.trim_end().ends_with("COMMIT TRANSACTION;"), "{q}");
+        let g = q.find("THROW").unwrap();
+        let m = q.find("MERGE $data").unwrap();
+        let l = q.find("CREATE activity_log").unwrap();
+        assert!(g < m && m < l, "{q}");
+        assert!(!q.contains("pricing"), "only the schedule is merged: {q}");
+        assert_eq!(slot, 6);
+        let (q, slot) = super::build_locked_payment_transaction("k1", false);
+        assert!(!q.contains("activity_log"), "{q}");
+        assert_eq!(slot, 5);
+    }
+
+    #[test]
     fn update_fee_is_one_transaction_with_the_lock_before_the_merge() {
         let lock = e_fees_core::models::lock_legacy_issued_statement("k1");
         let (q, slot) = build_update_fee_transaction("k1", "", "", &lock, "");
@@ -1637,6 +1778,20 @@ mod lock_transaction_tests {
             picked.to_string().contains("lock statement failed"),
             "{picked}"
         );
+    }
+
+    #[test]
+    fn first_statement_error_skips_the_failed_transaction_echo_on_earlier_statements() {
+        // 4.1.0 reports the echo for statements before the THROW as well, so the
+        // lowest-numbered error is not the root cause.
+        let echo = || {
+            surrealdb::Error::thrown(
+                "The query was not executed due to a failed transaction".to_string(),
+            )
+        };
+        let real = surrealdb::Error::thrown("efees:fee_changed".to_string());
+        let picked = first_statement_error(vec![(1, echo()), (2, real), (4, echo())]).unwrap();
+        assert!(picked.to_string().contains("efees:fee_changed"), "{picked}");
     }
 
     // --- scratch-instance tests (ignored): a THROWAWAY local SurrealDB only:
@@ -1759,7 +1914,7 @@ mod lock_transaction_tests {
             "DEFINE TABLE IF NOT EXISTS activity_log SCHEMALESS; \
              DELETE fee:{key}; DELETE activity_log WHERE entity_id = '{key}'; \
              CREATE fee:{key} SET name = 'orig', number = 'S-1', rev = 1, status = 'Sent', \
-             revisions = [{{ revision_number: 1, revision_date: 'd', author_email: 'a@b.c', author_name: 'A', notes: 'n' }}], \
+             time = {{ created_at: time::now(), updated_at: time::now() }}, revisions = [{{ revision_number: 1, revision_date: 'd', author_email: 'a@b.c', author_name: 'A', notes: 'n' }}], \
              project_id = type::record('projects', 'p'), company_id = type::record('company', 'c'), \
              contact_id = type::record('contacts', 'k');"
         ))
@@ -1773,11 +1928,23 @@ mod lock_transaction_tests {
 
         // Both desktop writers read the same stored fee (1 revision) and plan
         // revision 2; each builds the same transaction the app builds.
+        let seen_updated_at: String = {
+            let mut r = db
+                .query(format!(
+                    "SELECT VALUE <string> time.updated_at FROM fee:{key};"
+                ))
+                .await
+                .unwrap();
+            let v: Vec<String> = r.take(0).unwrap();
+            v[0].clone()
+        };
         let seen = SeenFeeState {
             status: "Sent".into(),
             lock: serde_json::json!("unset"),
             revision_count: 1,
             revision_max: 1,
+            updated_at: seen_updated_at.clone(),
+            schedule: None,
         };
         let guard = format!("{} ", seen_state_guard_statement(key));
         let lock = e_fees_core::models::lock_legacy_issued_statement(key);
@@ -1843,5 +2010,168 @@ mod lock_transaction_tests {
             .unwrap();
         let rows: Vec<serde_json::Value> = r.take(0).unwrap();
         assert_eq!(rows[0]["n"], 1, "exactly one audit row");
+    }
+
+    /// Seed a locked (Sent) fee with two pending payment lines.
+    async fn seed_locked_with_schedule(
+        db: &surrealdb::Surreal<surrealdb::engine::remote::ws::Client>,
+        key: &str,
+    ) {
+        db.query(format!(
+            "DELETE fee:{key}; \
+             CREATE fee:{key} SET name = 'n', number = 'S-9', status = 'Sent', stage_locked = true, \
+             revisions = [], \
+             time = {{ created_at: time::now(), updated_at: time::now() }}, \
+             payment_schedule = {{ entries: [ \
+               {{ id: 'p1', amount: 1000.0, status: 'pending' }}, \
+               {{ id: 'p2', amount: 9000.0, status: 'pending' }} ], \
+               total_invoiced: 0.0, total_paid: 0.0, total_outstanding: 10000.0 }};"
+        ))
+        .await
+        .unwrap()
+        .check()
+        .unwrap();
+    }
+
+    /// What a desktop writer holds after reading the fee: the seen state with
+    /// the schedule and row version, exactly as `write_locked_payment_status`
+    /// builds it (from a stored row instead of a typed Fee).
+    async fn read_seen(
+        db: &surrealdb::Surreal<surrealdb::engine::remote::ws::Client>,
+        key: &str,
+    ) -> e_fees_core::models::SeenFeeState {
+        let mut r = db
+            .query(format!(
+                "SELECT VALUE <string> time.updated_at FROM fee:{key}; \
+                 SELECT VALUE payment_schedule FROM fee:{key};"
+            ))
+            .await
+            .unwrap();
+        let updated: Vec<String> = r.take(0).unwrap();
+        let schedule: Vec<serde_json::Value> = r.take(1).unwrap();
+        e_fees_core::models::SeenFeeState {
+            status: "Sent".into(),
+            lock: serde_json::json!(true),
+            revision_count: 0,
+            revision_max: 0,
+            updated_at: updated[0].clone(),
+            schedule: Some(schedule[0].clone()),
+        }
+    }
+
+    /// Run a desktop locked-payment write; Some(err) when the transaction failed.
+    async fn desktop_payment_write(
+        db: &surrealdb::Surreal<surrealdb::engine::remote::ws::Client>,
+        key: &str,
+        seen: &e_fees_core::models::SeenFeeState,
+        schedule: serde_json::Value,
+    ) -> Option<surrealdb::Error> {
+        let (q, _slot) = super::build_locked_payment_transaction(key, false);
+        let mut query = db.query(q.as_str());
+        for (k, v) in super::locked_payment_bindings(seen, schedule) {
+            query = query.bind((k, v));
+        }
+        let mut response = query.await.unwrap();
+        first_statement_error(response.take_errors().into_iter().collect())
+    }
+
+    fn schedule_with(p1: &str, p2: &str, p2_amount: f64) -> serde_json::Value {
+        serde_json::json!({ "entries": [
+            { "id": "p1", "amount": 1000.0, "status": p1 },
+            { "id": "p2", "amount": p2_amount, "status": p2 } ],
+            "total_invoiced": 0.0, "total_paid": 0.0, "total_outstanding": 10000.0 })
+    }
+
+    async fn schedule_row(
+        db: &surrealdb::Surreal<surrealdb::engine::remote::ws::Client>,
+        key: &str,
+    ) -> serde_json::Value {
+        let mut r = db
+            .query(format!("SELECT VALUE payment_schedule FROM fee:{key};"))
+            .await
+            .unwrap();
+        let v: Vec<serde_json::Value> = r.take(0).unwrap();
+        v[0].clone()
+    }
+
+    // B1: two writers read the same schedule; the first marks p2 paid and
+    // commits; the second (planned from the old read: p1 paid, p2 pending)
+    // must be refused, and p2 stays paid.
+    #[tokio::test]
+    #[ignore]
+    async fn scratch_desktop_locked_payment_second_writer_is_refused() {
+        let db = scratch_db().await;
+        let key = "ft_pay_b1";
+        seed_locked_with_schedule(&db, key).await;
+        let seen_a = read_seen(&db, key).await;
+        let seen_b = read_seen(&db, key).await;
+
+        assert!(
+            desktop_payment_write(&db, key, &seen_b, schedule_with("pending", "paid", 9000.0))
+                .await
+                .is_none(),
+            "first writer commits"
+        );
+        let err =
+            desktop_payment_write(&db, key, &seen_a, schedule_with("paid", "pending", 9000.0))
+                .await
+                .expect("second writer is refused");
+        assert!(super::map_fee_changed(err)
+            .to_string()
+            .contains("Reload the fee"));
+        let row = schedule_row(&db, key).await;
+        assert_eq!(row["entries"][1]["status"], "paid", "{row}");
+        assert_eq!(row["entries"][0]["status"], "pending", "{row}");
+    }
+
+    // B2: a writer reads, then someone unlocks, changes p2's amount and
+    // re-locks (Draft then Sent). The old amount must not come back.
+    #[tokio::test]
+    #[ignore]
+    async fn scratch_desktop_locked_payment_old_amount_does_not_come_back() {
+        for bump_updated_at in [true, false] {
+            let db = scratch_db().await;
+            let key = format!("ft_pay_b2_{bump_updated_at}");
+            seed_locked_with_schedule(&db, &key).await;
+            let seen = read_seen(&db, &key).await;
+
+            let bump = if bump_updated_at {
+                ", time.updated_at = time::now()"
+            } else {
+                ""
+            };
+            db.query(format!(
+                "UPDATE fee:{key} SET stage_locked = false, status = 'Draft'{bump}; \
+                 UPDATE fee:{key} SET payment_schedule.entries[1].amount = 9500.0{bump}; \
+                 UPDATE fee:{key} SET status = 'Sent', stage_locked = true{bump};"
+            ))
+            .await
+            .unwrap()
+            .check()
+            .unwrap();
+
+            let err =
+                desktop_payment_write(&db, &key, &seen, schedule_with("paid", "pending", 9000.0))
+                    .await
+                    .unwrap_or_else(|| {
+                        panic!("stale write must be refused (bump={bump_updated_at})")
+                    });
+            let raw = format!("{err:?}");
+            assert!(
+                super::map_fee_changed(err)
+                    .to_string()
+                    .contains("Reload the fee"),
+                "bump={bump_updated_at}: refused, but with: {raw}"
+            );
+            let row = schedule_row(&db, &key).await;
+            assert_eq!(
+                row["entries"][1]["amount"], 9500.0,
+                "bump={bump_updated_at}: {row}"
+            );
+            assert_eq!(
+                row["entries"][0]["status"], "pending",
+                "bump={bump_updated_at}: {row}"
+            );
+        }
     }
 }

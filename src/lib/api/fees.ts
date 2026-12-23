@@ -85,7 +85,9 @@ export async function createFee(fee: FeeCreate): Promise<Fee> {
       staff_phone: fee.staff_phone,
       staff_position: fee.staff_position,
       strap_line: fee.strap_line,
-      revisions: fee.revisions || []
+      revisions: fee.revisions || [],
+      validity_days: fee.validity_days,
+      payment_days: fee.payment_days
     };
 
     const created = await invoke<Fee>('create_fee', { fee: feeCreate });
@@ -177,6 +179,14 @@ export async function unlockFeeStage(id: string, reason: string, user?: string):
 // =============================================================================
 
 /**
+ * Rejects, with the reason, a fee that no client document can be made from. Call it before creating
+ * or renaming anything in the project folder.
+ */
+export async function checkFeeExport(feeId: string): Promise<void> {
+  await invoke('check_fee_export', { feeId });
+}
+
+/**
  * Write fee proposal data to JSON file in project folder.
  *
  * Exports fee information to the project's JSON template file
@@ -186,9 +196,12 @@ export async function unlockFeeStage(id: string, reason: string, user?: string):
  * @returns Success message with file path
  * @throws Error if export fails
  */
-export async function writeFeeToJson(feeId: string): Promise<string> {
+export async function writeFeeToJson(feeId: string, keepOld = false): Promise<string> {
   try {
-    const result = await invoke<string>('write_fee_to_json', { rfpId: feeId });
+    const result = await invoke<string>('write_fee_to_json', {
+      rfpId: feeId,
+      ...(keepOld ? { keepOld } : {})
+    });
     return result;
   } catch (error) {
     logApiError('writeFeeToJson', error as Error, { component: 'FeesApi' });

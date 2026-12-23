@@ -134,6 +134,17 @@ pub use e_fees_core::export::fee_template::generate_fee_template;
 // MAIN EXPORT FUNCTION
 // ============================================================================
 
+/// Header rows for the proposal's validity and payment periods, when it has them.
+fn period_rows(fee: &Fee) -> Vec<(&'static str, String)> {
+    [
+        ("Valid for", fee.validity_days),
+        ("Payment due", fee.payment_days),
+    ]
+    .into_iter()
+    .filter_map(|(label, days)| days.map(|d| (label, format!("{d} days"))))
+    .collect()
+}
+
 /// Generate a formatted Excel file from a Fee record.
 ///
 /// Returns the canonical path to the written file.
@@ -172,7 +183,7 @@ pub fn generate_fee_excel(fee: &Fee, output_path: &Path) -> Result<String, Strin
         .map_err(|e| e.to_string())?;
     row += 1;
 
-    let header_fields: Vec<(&str, String)> = vec![
+    let mut header_fields: Vec<(&str, String)> = vec![
         ("Fee Number", fee.number.clone()),
         ("Revision", format!("{}", fee.rev)),
         ("Status", fee.status.clone()),
@@ -182,6 +193,7 @@ pub fn generate_fee_excel(fee: &Fee, output_path: &Path) -> Result<String, Strin
         ("Staff Contact", fee.staff_name.clone()),
         ("Staff Email", fee.staff_email.clone()),
     ];
+    header_fields.extend(period_rows(fee));
 
     for (label, value) in &header_fields {
         worksheet
@@ -574,6 +586,8 @@ mod tests {
             signed_date: None,
             signed_file_path: None,
             stage_locked: None,
+            validity_days: None,
+            payment_days: None,
             sent_to: None,
         }
     }
@@ -889,5 +903,20 @@ mod tests {
         assert_eq!(&bytes[0..2], b"PK", "Not a valid xlsx file");
 
         let _ = fs::remove_file(&path);
+    }
+
+    #[test]
+    fn fee_sheet_states_the_proposals_own_periods() {
+        let mut fee = minimal_fee();
+        assert!(period_rows(&fee).is_empty(), "an old fee states nothing");
+        fee.validity_days = Some(30);
+        fee.payment_days = Some(45);
+        assert_eq!(
+            period_rows(&fee),
+            [
+                ("Valid for", "30 days".to_string()),
+                ("Payment due", "45 days".to_string())
+            ]
+        );
     }
 }

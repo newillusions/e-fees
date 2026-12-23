@@ -5,7 +5,7 @@
 
 use log::{error, info, warn};
 use std::fs;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::Command;
 use tauri::{AppHandle, Manager, State};
 use tauri_plugin_dialog::DialogExt;
@@ -124,21 +124,39 @@ fn unmanaged_lines(content: &str) -> Vec<String> {
     lines
 }
 
-/// Service addresses and keys that the caller did not send keep their stored value; an empty value
-/// clears them. The Settings form sends only the fields it shows, and a save rewrites the file.
-fn keep_unsent_service_settings(
-    mut settings: AppSettings,
-    existing: Option<&AppSettings>,
-) -> AppSettings {
+/// Anything the caller did not send keeps its stored value, because a save rewrites the file.
+/// An empty service address or key clears it; an empty password means "unchanged".
+fn keep_unsent_settings(mut settings: AppSettings, old: AppSettings) -> AppSettings {
     let resolve = |sent: Option<String>, stored: Option<String>| match sent {
         Some(value) => Some(value.trim().to_string()).filter(|v| !v.is_empty()),
         None => stored,
     };
-    let old = existing.cloned().unwrap_or_default();
     settings.scope_api_url = resolve(settings.scope_api_url, old.scope_api_url);
     settings.scope_api_key = resolve(settings.scope_api_key, old.scope_api_key);
     settings.efees_api_url = resolve(settings.efees_api_url, old.efees_api_url);
     settings.efees_api_key = resolve(settings.efees_api_key, old.efees_api_key);
+    settings.surrealdb_pass = settings
+        .surrealdb_pass
+        .filter(|p| !p.is_empty())
+        .or(old.surrealdb_pass);
+    // A blank database address or user never replaces a stored one.
+    let keep_blank = |sent: Option<String>, stored: Option<String>| {
+        sent.filter(|v| !v.trim().is_empty()).or(stored)
+    };
+    settings.surrealdb_url = keep_blank(settings.surrealdb_url, old.surrealdb_url);
+    settings.surrealdb_ns = keep_blank(settings.surrealdb_ns, old.surrealdb_ns);
+    settings.surrealdb_db = keep_blank(settings.surrealdb_db, old.surrealdb_db);
+    settings.surrealdb_user = keep_blank(settings.surrealdb_user, old.surrealdb_user);
+    settings.staff_name = settings.staff_name.or(old.staff_name);
+    settings.staff_email = settings.staff_email.or(old.staff_email);
+    settings.staff_phone = settings.staff_phone.or(old.staff_phone);
+    settings.staff_position = settings.staff_position.or(old.staff_position);
+    settings.project_folder_path = settings.project_folder_path.or(old.project_folder_path);
+    settings.dev_mode = settings.dev_mode.or(old.dev_mode);
+    settings.log_level = settings.log_level.or(old.log_level);
+    settings.follow_up_days = settings.follow_up_days.or(old.follow_up_days);
+    settings.validity_days = settings.validity_days.or(old.validity_days);
+    settings.role_rates = settings.role_rates.or(old.role_rates);
     settings
 }
 
@@ -190,6 +208,27 @@ fn validate_day_setting(name: &str, value: Option<u32>) -> Result<(), String> {
     }
 }
 
+/// Content of the config file, or `None` when there is no file yet (a first start).
+/// Any other failure is an error: treating it as "no settings" would let a save drop them.
+/// The message is shown to the user, so it never quotes the file.
+fn read_config(env_path: &Path) -> Result<Option<String>, String> {
+    match fs::read_to_string(env_path) {
+        Ok(content) => Ok(Some(content)),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(e) => {
+            error!("Failed to read config file {:?}: {}", env_path, e);
+            Err(format!(
+                "The settings file {} could not be read ({}). It has not been changed. \
+                 Close any program that has it open and check that you have permission to read \
+                 it, then try again. If it is damaged, move it to another folder and enter your \
+                 settings again.",
+                env_path.display(),
+                e
+            ))
+        }
+    }
+}
+
 /// Internal function to read full application settings from config file.
 ///
 /// This function returns the complete settings including sensitive data
@@ -229,95 +268,67 @@ pub async fn get_settings_internal(app_handle: &AppHandle) -> Result<AppSettings
         info!("Running in RELEASE mode - using e-fees.config");
     }
 
-    let mut settings = AppSettings {
-        surrealdb_url: None,
-        surrealdb_ns: None,
-        surrealdb_db: None,
-        surrealdb_user: None,
-        surrealdb_pass: None,
-        staff_name: None,
-        staff_email: None,
-        staff_phone: None,
-        staff_position: None,
-        project_folder_path: None,
-        dev_mode: None,
-        log_level: None,
-        scope_api_url: None,
-        scope_api_key: None,
-        efees_api_url: None,
-        efees_api_key: None,
-        follow_up_days: None,
-        validity_days: None,
-        role_rates: None,
-    };
+    read_settings_from(&env_path)
+}
 
-    info!("Looking for config file at: {:?}", env_path);
+/// Read and parse the config file at `env_path`.
+fn read_settings_from(env_path: &Path) -> Result<AppSettings, String> {
+    Ok(match read_config(env_path)? {
+        Some(content) => parse_settings(&content),
+        None => {
+            info!("No config file found, returning empty settings");
+            AppSettings::default()
+        }
+    })
+}
 
-    if env_path.exists() {
-        info!("Config file found, reading contents");
-        match fs::read_to_string(&env_path) {
-            Ok(content) => {
-                info!(
-                    "Successfully read config file, parsing {} lines",
-                    content.lines().count()
-                );
-                // Parse config file line by line
-                for line in content.lines() {
-                    let line = line.trim();
-                    if line.is_empty() || line.starts_with('#') {
-                        continue; // Skip empty lines and comments
-                    }
+fn parse_settings(content: &str) -> AppSettings {
+    let mut settings = AppSettings::default();
+    info!("Parsing {} config lines", content.lines().count());
 
-                    if let Some((key, value)) = line.split_once('=') {
-                        let key = key.trim();
-                        let value = value.trim().trim_matches('"'); // Remove quotes
+    // Parse config file line by line
+    for line in content.lines() {
+        let line = line.trim();
+        if line.is_empty() || line.starts_with('#') {
+            continue; // Skip empty lines and comments
+        }
 
-                        // Map environment variables to settings fields
-                        match key {
-                            "SURREALDB_URL" => settings.surrealdb_url = Some(value.to_string()),
-                            "SURREALDB_NS" => settings.surrealdb_ns = Some(value.to_string()),
-                            "SURREALDB_DB" => settings.surrealdb_db = Some(value.to_string()),
-                            "SURREALDB_USER" => settings.surrealdb_user = Some(value.to_string()),
-                            "SURREALDB_PASS" => settings.surrealdb_pass = Some(value.to_string()),
-                            "STAFF_NAME" => settings.staff_name = Some(value.to_string()),
-                            "STAFF_EMAIL" => settings.staff_email = Some(value.to_string()),
-                            "STAFF_PHONE" => settings.staff_phone = Some(value.to_string()),
-                            "STAFF_POSITION" => settings.staff_position = Some(value.to_string()),
-                            "PROJECT_FOLDER_PATH" => {
-                                settings.project_folder_path = Some(value.to_string())
-                            }
-                            "DEV_MODE" => settings.dev_mode = Some(value.to_lowercase() == "true"),
-                            "LOG_LEVEL" => settings.log_level = Some(value.to_lowercase()),
-                            "SCOPE_API_URL" => settings.scope_api_url = Some(value.to_string()),
-                            "SCOPE_API_KEY" => settings.scope_api_key = Some(value.to_string()),
-                            "EFEES_API_URL" => settings.efees_api_url = Some(value.to_string()),
-                            "EFEES_API_KEY" => settings.efees_api_key = Some(value.to_string()),
-                            // An out-of-range value in a hand-edited file is ignored (default applies).
-                            "FOLLOW_UP_DAYS" => settings.follow_up_days = parse_day_setting(value),
-                            "VALIDITY_DAYS" => settings.validity_days = parse_day_setting(value),
-                            "ROLE_RATES" => settings.role_rates = parse_role_rates(value),
-                            _ => {} // Ignore unknown variables
-                        }
-                    }
-                }
-                info!("Successfully loaded settings from config file");
-                if let Some(ref url) = settings.surrealdb_url {
-                    info!("Database URL loaded: {}", url);
-                }
-            }
-            Err(e) => {
-                error!("Failed to read config file: {}", e);
-                return Err(format!("Failed to read config file: {}", e));
+        if let Some((key, value)) = line.split_once('=') {
+            let key = key.trim();
+            let value = value.trim().trim_matches('"'); // Remove quotes
+
+            // Map environment variables to settings fields
+            match key {
+                "SURREALDB_URL" => settings.surrealdb_url = Some(value.to_string()),
+                "SURREALDB_NS" => settings.surrealdb_ns = Some(value.to_string()),
+                "SURREALDB_DB" => settings.surrealdb_db = Some(value.to_string()),
+                "SURREALDB_USER" => settings.surrealdb_user = Some(value.to_string()),
+                "SURREALDB_PASS" => settings.surrealdb_pass = Some(value.to_string()),
+                "STAFF_NAME" => settings.staff_name = Some(value.to_string()),
+                "STAFF_EMAIL" => settings.staff_email = Some(value.to_string()),
+                "STAFF_PHONE" => settings.staff_phone = Some(value.to_string()),
+                "STAFF_POSITION" => settings.staff_position = Some(value.to_string()),
+                "PROJECT_FOLDER_PATH" => settings.project_folder_path = Some(value.to_string()),
+                "DEV_MODE" => settings.dev_mode = Some(value.to_lowercase() == "true"),
+                "LOG_LEVEL" => settings.log_level = Some(value.to_lowercase()),
+                "SCOPE_API_URL" => settings.scope_api_url = Some(value.to_string()),
+                "SCOPE_API_KEY" => settings.scope_api_key = Some(value.to_string()),
+                "EFEES_API_URL" => settings.efees_api_url = Some(value.to_string()),
+                "EFEES_API_KEY" => settings.efees_api_key = Some(value.to_string()),
+                // An out-of-range value in a hand-edited file is ignored (default applies).
+                "FOLLOW_UP_DAYS" => settings.follow_up_days = parse_day_setting(value),
+                "VALIDITY_DAYS" => settings.validity_days = parse_day_setting(value),
+                "ROLE_RATES" => settings.role_rates = parse_role_rates(value),
+                _ => {} // Ignore unknown variables
             }
         }
-    } else {
-        info!("No config file found, returning empty settings");
+    }
+    info!("Successfully loaded settings from config file");
+    if let Some(ref url) = settings.surrealdb_url {
+        info!("Database URL loaded: {}", url);
     }
 
-    info!("Returning internal settings: staff_name={:?}, staff_email={:?}, staff_phone={:?}, staff_position={:?}",
-          settings.staff_name, settings.staff_email, settings.staff_phone, settings.staff_position);
-
-    Ok(settings)
+    settings
 }
 
 /// Read current application settings from config file (public/safe version).
@@ -347,6 +358,36 @@ pub async fn get_settings(app_handle: AppHandle) -> Result<AppSettingsPublic, St
     info!("Reading settings from config file (public)");
     let settings = get_settings_internal(&app_handle).await?;
     Ok(AppSettingsPublic::from(&settings))
+}
+
+/// Where the config file is written, creating the app data folder if needed.
+fn config_path(app_handle: &AppHandle) -> Result<PathBuf, String> {
+    // Use same filename logic as get_settings for consistency
+    // In debug mode, use e-fees.config.dev to separate dev and production configs
+    let env_filename = if cfg!(debug_assertions) {
+        "e-fees.config.dev"
+    } else {
+        "e-fees.config"
+    };
+
+    // Use app data directory for config file when running from app bundle
+    let env_path = if let Ok(app_data_dir) = app_handle.path().app_data_dir() {
+        let env_file_path = app_data_dir.join(env_filename);
+
+        // Create app data directory if it doesn't exist
+        if let Some(parent_dir) = env_file_path.parent() {
+            if let Err(e) = fs::create_dir_all(parent_dir) {
+                return Err(format!("Failed to create app data directory: {}", e));
+            }
+        }
+
+        env_file_path
+    } else {
+        // Fallback to current directory for development
+        PathBuf::from(env_filename)
+    };
+
+    Ok(env_path)
 }
 
 /// Save application settings to config file.
@@ -387,53 +428,42 @@ pub async fn save_settings(settings: AppSettings, app_handle: AppHandle) -> Resu
     validate_service_setting("Clause library address", settings.scope_api_url.as_deref())?;
     validate_service_setting("Clause library key", settings.scope_api_key.as_deref())?;
 
-    // Preserve existing password when frontend omits it (security: password never sent to frontend)
-    let existing = get_settings_internal(&app_handle).await.ok();
-    let mut settings = keep_unsent_service_settings(settings, existing.as_ref());
-    if settings.surrealdb_pass.is_none() {
-        settings.surrealdb_pass = existing.and_then(|e| e.surrealdb_pass);
-    }
+    let env_path = config_path(&app_handle)?;
+    save_settings_to(&env_path, settings)
+}
 
-    // Use same filename logic as get_settings for consistency
-    // In debug mode, use e-fees.config.dev to separate dev and production configs
-    let env_filename = if cfg!(debug_assertions) {
-        "e-fees.config.dev"
-    } else {
-        "e-fees.config"
+/// Remove the stored database password, and nothing else.
+///
+/// Saving settings treats an empty password as "unchanged", so removing it is its own action.
+#[tauri::command]
+pub async fn clear_database_password(app_handle: AppHandle) -> Result<(), String> {
+    clear_database_password_in(&config_path(&app_handle)?)
+}
+
+fn clear_database_password_in(env_path: &Path) -> Result<(), String> {
+    let read = read_config(env_path).map_err(|e| format!("Nothing was saved. {e}"))?;
+    let Some(content) = read else {
+        return Ok(());
     };
+    let mut settings = parse_settings(&content);
+    settings.surrealdb_pass = None;
+    write_settings(env_path, &content, settings).map(|_| ())
+}
 
-    // Use app data directory for config file when running from app bundle
-    let env_path = if let Ok(app_data_dir) = app_handle.path().app_data_dir() {
-        let env_file_path = app_data_dir.join(env_filename);
+/// Merge `settings` over the config file at `env_path` and rewrite it.
+fn save_settings_to(env_path: &Path, settings: AppSettings) -> Result<String, String> {
+    // One read serves both the stored values and the lines we do not manage, so the two
+    // cannot disagree. A file that cannot be read stops the save before anything is written.
+    let content = read_config(env_path)
+        .map_err(|e| format!("Nothing was saved. {e}"))?
+        .unwrap_or_default();
+    let settings = keep_unsent_settings(settings, parse_settings(&content));
+    write_settings(env_path, &content, settings)
+}
 
-        // Create app data directory if it doesn't exist
-        if let Some(parent_dir) = env_file_path.parent() {
-            if let Err(e) = fs::create_dir_all(parent_dir) {
-                return Err(format!("Failed to create app data directory: {}", e));
-            }
-        }
-
-        env_file_path
-    } else {
-        // Fallback to current directory for development
-        PathBuf::from(env_filename)
-    };
-
-    info!("Using config file path: {:?}", env_path);
-    let mut lines = Vec::new();
-
-    // Read existing config file to preserve other variables
-    if env_path.exists() {
-        match fs::read_to_string(&env_path) {
-            Ok(content) => {
-                lines.extend(unmanaged_lines(&content));
-            }
-            Err(e) => {
-                error!("Failed to read existing config file: {}", e);
-                return Err(format!("Failed to read existing config file: {}", e));
-            }
-        }
-    }
+/// Write `settings` to `env_path`, keeping the lines of `content` this app does not manage.
+fn write_settings(env_path: &Path, content: &str, settings: AppSettings) -> Result<String, String> {
+    let mut lines = unmanaged_lines(content);
 
     // Add our settings in organized sections
     lines.push("".to_string()); // Empty line for separation
@@ -537,7 +567,7 @@ pub async fn save_settings(settings: AppSettings, app_handle: AppHandle) -> Resu
 
     // Write to file atomically (temp file + rename, 0600 on unix)
     let content = lines.join("\n");
-    match write_atomic(&env_path, content.as_bytes()) {
+    match write_atomic(env_path, content.as_bytes()) {
         Ok(_) => {
             info!("Successfully saved settings to config file");
             Ok("Settings saved successfully".to_string())
@@ -846,7 +876,7 @@ mod tests {
     #[test]
     fn a_save_keeps_service_settings_it_did_not_receive() {
         let old = service_settings(Some("http://scope"), Some("old"));
-        let saved = keep_unsent_service_settings(service_settings(None, None), Some(&old));
+        let saved = keep_unsent_settings(service_settings(None, None), old);
         assert_eq!(saved.scope_api_url.as_deref(), Some("http://scope"));
         assert_eq!(saved.scope_api_key.as_deref(), Some("old"));
         assert_eq!(saved.efees_api_key.as_deref(), Some("old"));
@@ -855,8 +885,7 @@ mod tests {
     #[test]
     fn a_save_replaces_trims_and_clears_service_settings() {
         let old = service_settings(Some("http://scope"), Some("old"));
-        let saved =
-            keep_unsent_service_settings(service_settings(Some(""), Some(" new\n")), Some(&old));
+        let saved = keep_unsent_settings(service_settings(Some(""), Some(" new\n")), old);
         assert_eq!(
             saved.scope_api_url, None,
             "an emptied field clears the value"
@@ -1001,5 +1030,178 @@ mod tests {
             },
         ];
         assert!(validate_role_rates(Some(&dup)).is_err());
+    }
+
+    /// A scratch directory holding one config file path, removed on drop.
+    struct Scratch(PathBuf);
+
+    impl Scratch {
+        fn new(name: &str) -> Self {
+            let dir =
+                std::env::temp_dir().join(format!("efees-settings-{name}-{}", std::process::id()));
+            let _ = fs::remove_dir_all(&dir);
+            fs::create_dir_all(&dir).unwrap();
+            Scratch(dir)
+        }
+
+        fn config(&self) -> PathBuf {
+            self.0.join("e-fees.config")
+        }
+    }
+
+    impl Drop for Scratch {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.0);
+        }
+    }
+
+    const STORED: &str = "SURREALDB_URL=\"ws://db\"\nSURREALDB_PASS=\"fake-pass\"\n\
+                          SCOPE_API_KEY=\"fake-scope\"\nEFEES_API_KEY=\"fake-efees\"\n\
+                          STAFF_NAME=\"Sam\"\nDEV_MODE=\"true\"\nLOG_LEVEL=\"debug\"\n\
+                          FOLLOW_UP_DAYS=\"21\"\nVALIDITY_DAYS=\"90\"\n\
+                          ROLE_RATES=\"Designer:450\"\n";
+
+    fn page_settings() -> AppSettings {
+        AppSettings {
+            surrealdb_url: Some("ws://new".into()),
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn a_broken_file_stops_the_save_and_is_left_untouched() {
+        let dir = Scratch::new("broken");
+        let broken = b"SURREALDB_PASS=\"fake-pass\"\n\xff\xfe";
+        fs::write(dir.config(), broken).unwrap();
+        let error = save_settings_to(&dir.config(), page_settings()).unwrap_err();
+        assert!(error.contains("Nothing was saved"), "{error}");
+        assert!(error.contains("e-fees.config"), "{error}");
+        assert!(!error.contains("fake-pass"), "{error}");
+        assert_eq!(fs::read(dir.config()).unwrap(), broken);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn an_unreadable_file_stops_the_save_and_is_left_untouched() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = Scratch::new("unreadable");
+        fs::write(dir.config(), STORED).unwrap();
+        fs::set_permissions(dir.config(), fs::Permissions::from_mode(0o000)).unwrap();
+        let result = save_settings_to(&dir.config(), page_settings());
+        fs::set_permissions(dir.config(), fs::Permissions::from_mode(0o600)).unwrap();
+        let error = result.unwrap_err();
+        assert!(error.contains("Nothing was saved"), "{error}");
+        assert_eq!(fs::read_to_string(dir.config()).unwrap(), STORED);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_locked_folder_is_an_error_and_not_a_first_start() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = Scratch::new("locked");
+        fs::write(dir.config(), STORED).unwrap();
+        fs::set_permissions(&dir.0, fs::Permissions::from_mode(0o000)).unwrap();
+        let result = read_settings_from(&dir.config());
+        fs::set_permissions(&dir.0, fs::Permissions::from_mode(0o700)).unwrap();
+        assert!(result.is_err());
+    }
+
+    #[test]
+    fn a_missing_file_is_a_first_start() {
+        let dir = Scratch::new("missing");
+        assert!(read_settings_from(&dir.config())
+            .unwrap()
+            .surrealdb_pass
+            .is_none());
+        save_settings_to(&dir.config(), page_settings()).unwrap();
+        let saved = read_settings_from(&dir.config()).unwrap();
+        assert_eq!(saved.surrealdb_url.as_deref(), Some("ws://new"));
+    }
+
+    #[test]
+    fn a_save_keeps_every_stored_value_the_page_left_out() {
+        let dir = Scratch::new("kept");
+        fs::write(dir.config(), STORED).unwrap();
+        save_settings_to(&dir.config(), page_settings()).unwrap();
+        let saved = read_settings_from(&dir.config()).unwrap();
+        assert_eq!(saved.surrealdb_url.as_deref(), Some("ws://new"));
+        assert_eq!(saved.surrealdb_pass.as_deref(), Some("fake-pass"));
+        assert_eq!(saved.scope_api_key.as_deref(), Some("fake-scope"));
+        assert_eq!(saved.efees_api_key.as_deref(), Some("fake-efees"));
+        assert_eq!(saved.staff_name.as_deref(), Some("Sam"));
+        assert_eq!(saved.dev_mode, Some(true));
+        assert_eq!(saved.log_level.as_deref(), Some("debug"));
+        assert_eq!(saved.follow_up_days, Some(21));
+        assert_eq!(saved.validity_days, Some(90));
+        assert_eq!(saved.role_rates.map(|r| r.len()), Some(1));
+    }
+
+    #[test]
+    fn an_empty_password_keeps_the_stored_one() {
+        let dir = Scratch::new("empty-pass");
+        fs::write(dir.config(), STORED).unwrap();
+        let mut sent = page_settings();
+        sent.surrealdb_pass = Some(String::new());
+        save_settings_to(&dir.config(), sent).unwrap();
+        let saved = read_settings_from(&dir.config()).unwrap();
+        assert_eq!(saved.surrealdb_pass.as_deref(), Some("fake-pass"));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_failed_write_keeps_the_old_file() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = Scratch::new("write-fails");
+        fs::write(dir.config(), STORED).unwrap();
+        // Readable folder, but no new file (the temporary one) can be made in it.
+        fs::set_permissions(&dir.0, fs::Permissions::from_mode(0o500)).unwrap();
+        let result = save_settings_to(&dir.config(), page_settings());
+        fs::set_permissions(&dir.0, fs::Permissions::from_mode(0o700)).unwrap();
+        assert!(result.is_err());
+        assert_eq!(fs::read_to_string(dir.config()).unwrap(), STORED);
+    }
+
+    #[test]
+    fn a_blank_database_address_or_user_keeps_the_stored_one() {
+        let dir = Scratch::new("blank-db");
+        fs::write(
+            dir.config(),
+            "SURREALDB_URL=\"ws://db\"\nSURREALDB_NS=\"ns\"\nSURREALDB_DB=\"main\"\n\
+             SURREALDB_USER=\"sam\"\n",
+        )
+        .unwrap();
+        let sent = AppSettings {
+            surrealdb_url: Some(String::new()),
+            surrealdb_ns: Some(" ".into()),
+            surrealdb_db: Some(String::new()),
+            surrealdb_user: Some(String::new()),
+            ..Default::default()
+        };
+        save_settings_to(&dir.config(), sent).unwrap();
+        let saved = read_settings_from(&dir.config()).unwrap();
+        assert_eq!(saved.surrealdb_url.as_deref(), Some("ws://db"));
+        assert_eq!(saved.surrealdb_ns.as_deref(), Some("ns"));
+        assert_eq!(saved.surrealdb_db.as_deref(), Some("main"));
+        assert_eq!(saved.surrealdb_user.as_deref(), Some("sam"));
+    }
+
+    #[test]
+    fn clearing_the_password_removes_only_the_password() {
+        let dir = Scratch::new("clear-pass");
+        fs::write(dir.config(), STORED).unwrap();
+        clear_database_password_in(&dir.config()).unwrap();
+        let saved = read_settings_from(&dir.config()).unwrap();
+        assert_eq!(saved.surrealdb_pass, None);
+        assert_eq!(saved.scope_api_key.as_deref(), Some("fake-scope"));
+        assert_eq!(saved.surrealdb_url.as_deref(), Some("ws://db"));
+        assert_eq!(saved.staff_name.as_deref(), Some("Sam"));
+        assert_eq!(saved.follow_up_days, Some(21));
+    }
+
+    #[test]
+    fn clearing_the_password_of_a_missing_file_writes_nothing() {
+        let dir = Scratch::new("clear-missing");
+        clear_database_password_in(&dir.config()).unwrap();
+        assert!(!dir.config().exists());
     }
 }

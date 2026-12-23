@@ -40,6 +40,7 @@
   let connectionTestResult: 'pending' | 'success' | 'error' = $state('pending');
   let connectionTestMessage = $state('');
   let isSaving = $state(false);
+  let saveError = $state('');
 
   onMount(async () => {
     // Check if this is first run by testing connection
@@ -47,7 +48,30 @@
     if (!isConnected) {
       // Check if we have valid configuration
       // Settings now return has_password boolean instead of actual password
-      const settings = await getSettings();
+      let settings;
+      try {
+        settings = await getSettings();
+      } catch (error) {
+        connectionTestResult = 'error';
+        connectionTestMessage = `${error}`;
+        isOpen = true;
+        return;
+      }
+      // Start from what is stored, so that saving does not overwrite it with blanks.
+      dbConfig = {
+        url: settings?.surrealdb_url ?? '',
+        namespace: settings?.surrealdb_ns ?? '',
+        database: settings?.surrealdb_db ?? '',
+        username: settings?.surrealdb_user ?? '',
+        password: ''
+      };
+      staffInfo = {
+        name: settings?.staff_name ?? '',
+        email: settings?.staff_email ?? '',
+        phone: settings?.staff_phone ?? '',
+        position: settings?.staff_position ?? ''
+      };
+      projectPath = settings?.project_folder_path ?? '';
       const hasValidConfig =
         settings?.surrealdb_user &&
         settings.surrealdb_user !== 'placeholder' &&
@@ -131,6 +155,7 @@
 
   async function saveConfiguration() {
     isSaving = true;
+    saveError = '';
 
     try {
       await saveSettings({
@@ -153,6 +178,7 @@
       window.location.reload();
     } catch (error) {
       logApiError('save configuration', error as Error);
+      saveError = `${error}`;
     } finally {
       isSaving = false;
     }
@@ -447,6 +473,12 @@
                   Your E-Fees workspace is ready.
                 </p>
               </div>
+
+              {#if saveError}
+                <div class="emittiv-alert emittiv-alert--sm emittiv-alert--error" role="alert">
+                  {saveError}
+                </div>
+              {/if}
             </div>
           </div>
         {/if}

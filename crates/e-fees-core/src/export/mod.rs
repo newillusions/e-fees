@@ -17,7 +17,57 @@ pub mod indesign_workbook;
 use chrono::Utc;
 use serde_json::json;
 
-use crate::models::{Company, Contact, Fee, Project};
+use crate::models::{Company, Contact, Fee, Project, DEFAULT_PAYMENT_DAYS, DEFAULT_VALIDITY_DAYS};
+
+// ============================================================================
+// PERIODS THE TEMPLATES CAN PRINT
+// ============================================================================
+// Kept in a module every build has: the desktop builds without the `server` feature.
+
+/// The proposal's validity or payment period differs from the number written in the InDesign
+/// template, which has no field for it yet.
+#[derive(Debug, Clone, PartialEq)]
+pub struct UnprintablePeriod {
+    pub label: &'static str,
+    pub days: i64,
+    pub template_days: i64,
+}
+
+impl std::fmt::Display for UnprintablePeriod {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let Self {
+            label,
+            days,
+            template_days,
+        } = self;
+        write!(
+            f,
+            "this proposal's {label} period is {days} days, but the InDesign workbook and project \
+             JSON feed a template that can only print {template_days}. Nothing was made. For these two, \
+             set {template_days}. The desktop app has no button for a proposal PDF with {days} days; \
+             the document service makes it on request."
+        )
+    }
+}
+
+/// Every output made from a template with fixed numbers runs this: the InDesign workbook, the
+/// project JSON and the local (development) render pipeline. The document service prints other
+/// values; [`fp_render::DocbuilderRenderer`] checks that it really does.
+pub fn check_printable_periods(fee: &Fee) -> Result<(), UnprintablePeriod> {
+    for (label, days, template_days) in [
+        ("validity", fee.validity_days, DEFAULT_VALIDITY_DAYS),
+        ("payment", fee.payment_days, DEFAULT_PAYMENT_DAYS),
+    ] {
+        if let Some(days) = days.filter(|d| *d != template_days) {
+            return Err(UnprintablePeriod {
+                label,
+                days,
+                template_days,
+            });
+        }
+    }
+    Ok(())
+}
 
 // ============================================================================
 // PLACEHOLDER CONSTANTS
@@ -118,6 +168,18 @@ pub fn format_issue_date(date_str: &str) -> String {
 // ============================================================================
 // JSON BUILDER
 // ============================================================================
+
+/// [`build_fee_json`] for writing to a project folder, where it feeds the InDesign template:
+/// refused when the template cannot print the proposal's periods.
+pub fn client_fee_json(
+    fee: &Fee,
+    project: &Project,
+    company: &Company,
+    contact: &Contact,
+) -> Result<serde_json::Value, String> {
+    check_printable_periods(fee).map_err(|e| e.to_string())?;
+    Ok(build_fee_json(fee, project, company, contact))
+}
 
 /// Build the 21-field InDesign variable data JSON for a fee proposal export.
 ///
@@ -229,6 +291,8 @@ mod tests {
             signed_date: None,
             signed_file_path: None,
             stage_locked: None,
+            validity_days: None,
+            payment_days: None,
             sent_to: None,
         }
     }
@@ -505,5 +569,38 @@ mod tests {
             &make_contact_full_name(),
         );
         assert_eq!(result["03 Document Release"], "10");
+    }
+
+    #[test]
+    fn client_json_is_refused_for_a_period_the_template_cannot_print() {
+        let mut fee = make_fee();
+        let (project, company, contact) =
+            (make_project(), make_company(), make_contact_full_name());
+        assert!(client_fee_json(&fee, &project, &company, &contact).is_ok());
+        fee.validity_days = Some(30);
+        let error = client_fee_json(&fee, &project, &company, &contact).unwrap_err();
+        assert!(
+            error.contains("validity") && error.contains("30"),
+            "{error}"
+        );
+        fee.validity_days = Some(60);
+        fee.payment_days = Some(45);
+        let error = client_fee_json(&fee, &project, &company, &contact).unwrap_err();
+        assert!(error.contains("payment") && error.contains("45"), "{error}");
+    }
+
+    #[test]
+    fn the_refusal_says_that_the_pdf_still_works() {
+        let mut fee = make_fee();
+        fee.validity_days = Some(30);
+        let message = check_printable_periods(&fee).unwrap_err().to_string();
+        assert!(
+            message.contains("the document service makes it on request"),
+            "{message}"
+        );
+        assert!(
+            message.contains("InDesign workbook and project JSON"),
+            "{message}"
+        );
     }
 }

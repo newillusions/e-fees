@@ -61,7 +61,8 @@ export {
   updateFee,
   deleteFee,
   writeFeeToJson,
-  writeFeeToJsonSafe
+  writeFeeToJsonSafe,
+  checkFeeExport
 } from './fees';
 
 // Folder reconcile operations (post-merge / cascade-delete on-disk follow-up)
@@ -84,7 +85,12 @@ export {
 } from './filesystem';
 
 // Revision and template export operations
-export { cloneFeeRevision, getFeesForProject, exportFeeTemplate, exportIndesignWorkbook } from './revisions';
+export {
+  cloneFeeRevision,
+  getFeesForProject,
+  exportFeeTemplate,
+  exportIndesignWorkbook
+} from './revisions';
 
 // Settings operations
 export { getSettings, saveSettings, reloadDatabaseConfig, reconnectDatabase } from './settings';

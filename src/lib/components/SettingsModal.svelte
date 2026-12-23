@@ -6,6 +6,8 @@
     settingsActions,
     resolveDaySettings,
     validateRoleRates,
+    DEFAULT_FOLLOW_UP_DAYS,
+    DEFAULT_VALIDITY_DAYS,
     MIN_DAY_SETTING,
     MAX_DAY_SETTING,
     type AppSettings
@@ -56,6 +58,8 @@
   // Track whether a password exists (from backend) and if user entered new one
   let hasExistingPassword = $state(false);
   let passwordChanged = $state(false);
+  // Removing the stored password takes a second click.
+  let confirmPasswordRemoval = $state(false);
 
   // Loading states
   let isSaving = $state(false);
@@ -113,8 +117,24 @@
     }
   }
 
+  async function removeStoredPassword() {
+    if (!confirmPasswordRemoval) {
+      confirmPasswordRemoval = true;
+      return;
+    }
+    confirmPasswordRemoval = false;
+    try {
+      await invoke('clear_database_password');
+      await settingsActions.load();
+      saveMessage = 'The stored database password was removed.';
+    } catch (error) {
+      saveMessage = `Error: ${error}`;
+    }
+  }
+
   async function loadSettings() {
     await settingsActions.load();
+    if ($settingsError) saveMessage = `Error: ${$settingsError}`;
   }
 
   async function saveSettingsForm() {
@@ -131,9 +151,10 @@
       // If password wasn't changed and there's an existing password, don't send empty string
       // (the backend will preserve existing password if surrealdb_pass is undefined)
       const settingsToSave: AppSettings = { ...settings };
-      // An emptied number input binds to null: treat it as unset (default applies).
-      if (settingsToSave.follow_up_days == null) delete settingsToSave.follow_up_days;
-      if (settingsToSave.validity_days == null) delete settingsToSave.validity_days;
+      // An emptied number input binds to null: the default applies. It is sent, because the
+      // backend keeps the stored value of anything left out.
+      settingsToSave.follow_up_days ??= DEFAULT_FOLLOW_UP_DAYS;
+      settingsToSave.validity_days ??= DEFAULT_VALIDITY_DAYS;
       // Role rows must be complete: reject rather than silently coerce or drop.
       const roleRates = (settings.role_rates ?? []).map(r => ({
         name: (r.name ?? '').trim(),
@@ -183,6 +204,7 @@
   function closeModal() {
     isOpen = false;
     saveMessage = '';
+    confirmPasswordRemoval = false;
     onclose?.();
   }
 
@@ -390,6 +412,18 @@
                       : 'Enter password'}
                     class="emittiv-input"
                   />
+                  {#if hasExistingPassword}
+                    <button
+                      type="button"
+                      on:click={removeStoredPassword}
+                      class="emittiv-btn emittiv-btn--sm emittiv-btn--dark"
+                      style="margin-top: 4px;"
+                    >
+                      {confirmPasswordRemoval
+                        ? 'Confirm: remove password'
+                        : 'Remove stored password'}
+                    </button>
+                  {/if}
                 </div>
               </div>
 
@@ -832,4 +866,7 @@
 <FolderSyncModal isOpen={showFolderSyncModal} onclose={() => (showFolderSyncModal = false)} />
 
 <!-- Backup Cleanup Modal (rendered outside main modal for proper z-index) -->
-<BackupCleanupModal isOpen={showBackupCleanupModal} onclose={() => (showBackupCleanupModal = false)} />
+<BackupCleanupModal
+  isOpen={showBackupCleanupModal}
+  onclose={() => (showBackupCleanupModal = false)}
+/>

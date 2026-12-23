@@ -667,6 +667,9 @@ async fn import_proposal_from_json(
         staff_position: "".to_string(),
         strap_line: "".to_string(),
         revisions: vec![crate::db::Revision::new(1, "", "", "Initial import")],
+        // A historic proposal keeps what it said: no starting values.
+        validity_days: None,
+        payment_days: None,
         pricing: Some(pricing),
         post_contract_items: None,
         reimbursable_costs: None,

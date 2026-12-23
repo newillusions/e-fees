@@ -575,6 +575,8 @@ async fn create_fee_handler(
             staff_name,
             "Created via agent API",
         )],
+        validity_days: Some(e_fees_core::models::DEFAULT_VALIDITY_DAYS),
+        payment_days: Some(e_fees_core::models::DEFAULT_PAYMENT_DAYS),
         pricing: None,
         post_contract_items: None,
         reimbursable_costs: None,
